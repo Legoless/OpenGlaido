@@ -1,13 +1,19 @@
 {
-  "unreleased": [
-    "Offer opt-in macOS textbox edit detection that suggests corrections to review in History.",
-    "Add opt-in Workflow Insights beta with local recording measurements, correction feedback, setup comparisons, and optional three-judge analysis.",
-    "See release history in Settings, showing only the installed and earlier versions.",
-    "Reduce dictation startup delay and preserve speech at the beginning of recordings.",
-    "Improve dictation paste reliability on macOS.",
-    "Prevent duplicate app instances when OpenGlaido is launched again."
-  ],
+  "unreleased": [],
   "releases": [
+    {
+      "version": "2.2.0",
+      "date": "2026-12-15",
+      "changes": [
+        "Update default cloud models for new setups to ElevenLabs Scribe v3 and OpenAI GPT-6 Luna, and upgrade cloud presets to Scribe v3 Live, Microsoft MAI Transcribe 2.5, Mistral Voxtral 3 (with dictionary biasing), OpenAI GPT-6.1 Terra, and Gemini 4 Hydrogen.",
+        "Offer opt-in macOS textbox edit detection that suggests corrections to review in History.",
+        "Add opt-in Workflow Insights beta with local recording measurements, correction feedback, setup comparisons, and optional three-judge analysis.",
+        "See release history in Settings, showing only the installed and earlier versions.",
+        "Reduce dictation startup delay and preserve speech at the beginning of recordings.",
+        "Improve dictation paste reliability on macOS.",
+        "Prevent duplicate app instances when OpenGlaido is launched again."
+      ]
+    },
     {
       "version": "2.1.0",
       "date": "2026-10-07",
