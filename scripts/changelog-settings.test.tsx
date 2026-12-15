@@ -56,7 +56,7 @@ test("newer prepared versions are hidden and unknown versions fail closed", () =
 });
 
 test("empty drafts disappear and publication dates display without timezone drift", () => {
-  const html = renderToStaticMarkup(<ChangelogContent data={{ ...data, unreleased: [] }} />);
+  const html = renderToStaticMarkup(<ChangelogContent currentVersion="2.1.0" data={{ ...data, unreleased: [] }} />);
   expect(html).not.toContain("Unreleased");
   expect(html).toContain('dateTime="2026-10-10"');
   expect(html).toContain("October 10, 2026");
@@ -65,7 +65,7 @@ test("empty drafts disappear and publication dates display without timezone drif
 
 test("release notes render as safe readable text, including long and repeated bullets", () => {
   const note = `<script>alert('hello')</script> & ${"Long unbroken note".repeat(80)}`;
-  const html = renderToStaticMarkup(<ChangelogContent data={{
+  const html = renderToStaticMarkup(<ChangelogContent currentVersion="2.1.0" data={{
     unreleased: [],
     releases: [{ version: "2.1.0", date: "2026-10-10", changes: [note, note] }],
   }} />);

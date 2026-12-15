@@ -29,7 +29,7 @@ Open-source dictation for macOS, Windows 11 and Linux, inspired by [Glaido](http
 
 Home's **Finish setting up OpenGlaido** card shows what's left.
 
-- **API key:** OpenGlaido starts out using Groq, a cloud AI service. Add your Groq API key in **Settings › Model** before you dictate, or [choose another model](#choose-a-model).
+- **API keys:** OpenGlaido starts out using ElevenLabs (Scribe v3) for transcription and OpenAI (`gpt-6-luna`) for cleanup. Add your API keys in **Settings › Model** before you dictate, or [choose another model](#choose-a-model).
 - **Mac:** allow **Accessibility** (for shortcuts and pasting) and the **microphone** when asked. Windows and Linux don't ask for permissions.
 - **Mac tip:** in **System Settings › Keyboard**, set "Press globe key to" to **Do Nothing**, so fn doesn't open the emoji picker.
 
@@ -66,8 +66,8 @@ When you stop recording, your words are cleaned up and pasted into the text fiel
 
 | | Cloud or your own server | Downloaded to your Mac |
 | --- | --- | --- |
-| **Transcription** | Groq (default), OpenAI, ElevenLabs, Microsoft Azure and more | Whisper, Parakeet Ultra, Qwen3-ASR, Microsoft VibeVoice ASR and more |
-| **Language model** | Groq (default), OpenAI, Google Gemini, Ollama, LM Studio and more | Gemma 4 E2B (recommended), Qwen3 4B, Ministral 3 3B |
+| **Transcription** | ElevenLabs (default), OpenAI, Microsoft Azure, Mistral, Groq and more | Whisper, Parakeet Ultra, Qwen3-ASR, Microsoft VibeVoice ASR and more |
+| **Language model** | OpenAI (default), Groq, Google Gemini, Mistral, Ollama, LM Studio and more | Gemma 4 E2B (recommended), Qwen3 4B, Ministral 3 3B |
 
 - Downloaded models are Mac only, and some need macOS 12+ or 14+. On Windows and Linux, use the cloud or a server on your own computer: Ollama or LM Studio for the language model, or **Custom** for either.
 - **Custom** works with any server that speaks the OpenAI API.

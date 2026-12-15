@@ -406,7 +406,15 @@ mod tests {
     }
 
     fn legacy() -> TranscriptionConfig {
-        TranscriptionConfig { api_key: "groq-stt".into(), llm_api_key: "groq-llm".into(), ..Default::default() }
+        TranscriptionConfig {
+            stt_provider: "groq".into(),
+            endpoint_url: "https://api.groq.com/openai/v1/audio/transcriptions".into(),
+            api_key: "groq-stt".into(),
+            llm_provider: "groq".into(),
+            llm_endpoint_url: Some("https://api.groq.com/openai/v1/chat/completions".into()),
+            llm_api_key: "groq-llm".into(),
+            ..Default::default()
+        }
     }
 
     fn openai(config: &mut TranscriptionConfig, role: &str) {

@@ -42,23 +42,26 @@ test("automatic-detection models warn only about unsupported configured language
 test("Microsoft settings show the editable resource, preset timing and deployment without model discovery", () => {
   const config = {
     stt_provider: "microsoft", endpoint_url: "https://my-resource.services.ai.azure.com", api_key: "azure-key",
-    stt_deployment: "my-transcribe-deployment", model_name: "mai-transcribe-2",
-    llm_provider: "openai", llm_endpoint_url: "https://api.openai.com/v1/chat/completions", llm_api_key: "chat-key", llm_model_name: "gpt-5.4-mini",
+    stt_deployment: "my-transcribe-deployment", model_name: "mai-transcribe-2.5",
+    llm_provider: "openai", llm_endpoint_url: "https://api.openai.com/v1/chat/completions", llm_api_key: "chat-key", llm_model_name: "gpt-6-luna",
   } as TranscriptionConfig;
   const render = (model_name: string) => renderToStaticMarkup(
     <CloudSettings kind="stt" config={{ ...config, model_name }} save={async () => null} errorNote={() => null} />,
   );
-  const batch = render("mai-transcribe-2");
+  const batch = render("mai-transcribe-2.5");
   expect(batch).toContain("Microsoft Azure");
   expect(batch).toContain("Azure resource URL");
   expect(batch).toContain('value="https://my-resource.services.ai.azure.com"');
   expect(batch).not.toContain("/audio/transcriptions");
   expect(batch).not.toContain("OpenAI-compatible endpoint");
-  expect(batch).toContain("MAI Transcribe 2 · After recording");
+  expect(batch).toContain("MAI Transcribe 2.5 · After recording");
+  expect(batch).toContain("Transcribes after you stop recording.");
   expect(batch).toContain("Microsoft MAI transcription is in public preview.");
   expect(batch).toContain("Real-time mode applies replacements locally.");
   expect(batch).not.toContain("Deployment name");
   expect(batch).not.toContain("Loading models");
+  const legacyBatch = render("mai-transcribe-2");
+  expect(legacyBatch).toContain("MAI Transcribe 2 · After recording");
   const live = render("mai-transcribe-2-streaming");
   expect(live).toContain("MAI Transcribe 2 · Real time");
   expect(live).toContain("Streams while you speak; pastes when you stop.");
@@ -113,7 +116,7 @@ test("live backup settings explain simultaneous audio use and preserve optional 
   const config = {
     stt_source: "cloud", model_name: "gpt-live-transcribe",
     stt_backup_1_enabled: false, stt_backup_1_provider: "elevenlabs", stt_backup_1_endpoint_url: "https://api.elevenlabs.io/v1/speech-to-text",
-    stt_backup_1_model_name: "scribe_v2_realtime", stt_backup_1_api_key: "second-key", stt_backup_1_deployment: "",
+    stt_backup_1_model_name: "scribe_v3_live", stt_backup_1_api_key: "second-key", stt_backup_1_deployment: "",
     stt_backup_2_enabled: false, stt_backup_2_provider: "openai", stt_backup_2_endpoint_url: "https://api.openai.com/v1/audio/transcriptions",
     stt_backup_2_model_name: "gpt-live-transcribe", stt_backup_2_api_key: "third-key", stt_backup_2_deployment: "",
   } as TranscriptionConfig;
@@ -136,7 +139,7 @@ test("live backup settings explain simultaneous audio use and preserve optional 
   expect(active).toContain('title="Remove provider 2"');
   expect(active).toContain('value="second-key"');
   expect(active).toContain('value="third-key"');
-  expect(active).toContain("Scribe v2 · Real time");
+  expect(active).toContain("Scribe v3 · Real time");
   expect(active).toContain("GPT Live Transcribe · Real time");
   expect(active).not.toContain("After recording");
   expect(active).not.toContain("Groq");

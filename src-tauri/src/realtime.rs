@@ -24,8 +24,12 @@ const FINAL_TIMEOUT_ERROR: &str = "Transcription failed: timed out waiting for t
 const PROCESSING_TIMEOUT_ERROR: &str = "Transcription failed: timed out waiting for live processing";
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+fn is_elevenlabs_live(model: &str) -> bool {
+    matches!(model, "scribe_v3_live" | "scribe_v2_realtime")
+}
+
 pub fn is_live_model(model: &str) -> bool {
-    model == crate::microsoft::LIVE_MODEL || model == "scribe_v2_realtime" || model == "gpt-live-transcribe" || model.strip_prefix("gpt-live-transcribe-").is_some_and(|suffix| {
+    model == crate::microsoft::LIVE_MODEL || is_elevenlabs_live(model) || model == "gpt-live-transcribe" || model.strip_prefix("gpt-live-transcribe-").is_some_and(|suffix| {
         suffix.len() == 10 && suffix.bytes().enumerate().all(|(i, c)| {
             if i == 4 || i == 7 { c == b'-' } else { c.is_ascii_digit() }
         })
@@ -46,7 +50,7 @@ impl LiveTranscription {
     }
 
     fn start_with_setup_timeout(config: &TranscriptionConfig, vocabulary: Vec<String>, setup_timeout: Duration) -> Result<(Self, StreamInput), String> {
-        let elevenlabs = config.model_name == "scribe_v2_realtime";
+        let elevenlabs = is_elevenlabs_live(&config.model_name);
         let microsoft = config.model_name == crate::microsoft::LIVE_MODEL;
         let final_timeout = if microsoft { Duration::from_secs(240) } else { FINAL_TIMEOUT };
         let request = connection_request(config, &vocabulary)?;
@@ -149,7 +153,7 @@ fn connection_request(config: &TranscriptionConfig, vocabulary: &[String]) -> Re
     if !is_live_model(&config.model_name) {
         return Err("Backup transcription providers must use a real-time model".into());
     }
-    let elevenlabs = config.model_name == "scribe_v2_realtime";
+    let elevenlabs = is_elevenlabs_live(&config.model_name);
     let microsoft = config.model_name == crate::microsoft::LIVE_MODEL;
     if microsoft { crate::microsoft::validate_endpoint(config)?; }
     let url = if microsoft { crate::microsoft::live_url(config)? } else if elevenlabs { elevenlabs_url(config, vocabulary)? } else { realtime_url(&config.endpoint_url)? };
@@ -294,7 +298,7 @@ fn elevenlabs_url(config: &TranscriptionConfig, vocabulary: &[String]) -> Result
     url.set_query(None);
     {
         let mut query = url.query_pairs_mut();
-        query.append_pair("model_id", "scribe_v2_realtime").append_pair("audio_format", "pcm_24000").append_pair("commit_strategy", "manual");
+        query.append_pair("model_id", &config.model_name).append_pair("audio_format", "pcm_24000").append_pair("commit_strategy", "manual");
         let languages: Vec<_> = config.languages.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
         if let Some((first, rest)) = languages.split_first() {
             query.append_pair("language_code", first);
@@ -591,7 +595,7 @@ async fn transcribe_wav_single(config: &TranscriptionConfig, wav_bytes: Vec<u8>,
         let samples = chunk.chunks_exact(spec.channels as usize).map(|frame| frame.iter().sum::<f32>() / spec.channels as f32).collect();
         if input.tx.send(AudioChunk { samples, rate: spec.sample_rate }).await.is_err() { break; }
         // Scribe's documented file-streaming flow paces input to avoid its processing queue limit.
-        if config.model_name == "scribe_v2_realtime" {
+        if is_elevenlabs_live(&config.model_name) {
             tokio::time::sleep(Duration::from_secs_f64(chunk.len() as f64 / (spec.sample_rate as f64 * spec.channels as f64))).await;
         }
     }
@@ -908,9 +912,11 @@ mod tests {
     #[test]
     fn model_and_endpoint_detection() {
         assert!(is_live_model("gpt-live-transcribe"));
+        assert!(is_live_model("scribe_v3_live"));
         assert!(is_live_model("scribe_v2_realtime"));
         assert!(is_live_model("gpt-live-transcribe-2026-09-01"));
         assert!(!is_live_model("gpt-transcribe"));
+        assert!(!is_live_model("scribe_v3"));
         assert!(!is_live_model("gpt-live-transcribe-custom"));
         assert_eq!(realtime_url("https://api.openai.com/v1/audio/transcriptions").unwrap(), "wss://api.openai.com/v1/realtime?intent=transcription");
         assert!(realtime_url("http://example.com/v1/audio/transcriptions").is_err());
@@ -1239,7 +1245,7 @@ mod tests {
 
     fn scribe_config(mut config: TranscriptionConfig) -> TranscriptionConfig {
         config.endpoint_url = config.endpoint_url.replace("/audio/transcriptions", "/speech-to-text");
-        config.model_name = "scribe_v2_realtime".into();
+        config.model_name = "scribe_v3_live".into();
         config.stt_provider = "elevenlabs".into();
         config
     }
@@ -1248,6 +1254,8 @@ mod tests {
     async fn elevenlabs_streams_before_release_and_collects_all_delayed_commits() {
         let (listener, config) = bind_server().await;
         let config = scribe_config(config);
+        let legacy = TranscriptionConfig { model_name: "scribe_v2_realtime".into(), ..config.clone() };
+        assert!(elevenlabs_url(&legacy, &[]).unwrap().contains("model_id=scribe_v2_realtime"));
         let (first_commit_tx, first_commit_rx) = oneshot::channel();
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
@@ -1255,7 +1263,7 @@ mod tests {
             let mut socket = tokio_tungstenite::accept_hdr_async(stream, |request: &tokio_tungstenite::tungstenite::handshake::server::Request, response| {
                 assert_eq!(request.headers()["xi-api-key"], "test-secret");
                 assert!(!request.headers().contains_key("authorization"));
-                assert_eq!(request.uri(), "/v1/speech-to-text/realtime?model_id=scribe_v2_realtime&audio_format=pcm_24000&commit_strategy=manual&language_code=en&secondary_languages=sl&keyterms=OpenGlaido&keyterms=Tauri");
+                assert_eq!(request.uri(), "/v1/speech-to-text/realtime?model_id=scribe_v3_live&audio_format=pcm_24000&commit_strategy=manual&language_code=en&secondary_languages=sl&keyterms=OpenGlaido&keyterms=Tauri");
                 Ok(response)
             }).await.unwrap();
             write(&mut socket, json!({ "message_type": "session_started" })).await;

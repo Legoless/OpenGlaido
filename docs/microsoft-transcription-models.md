@@ -10,7 +10,8 @@ model: Off** to use their transcript without a cleanup-model request.
 
 | Choice | Model ID | Recording behavior |
 | --- | --- | --- |
-| MAI Transcribe 2 | `mai-transcribe-2` | Uploads a complete WAV after recording stops. |
+| MAI Transcribe 2.5 | `mai-transcribe-2.5` | Uploads a complete WAV after recording stops (default). |
+| MAI Transcribe 2 | `mai-transcribe-2` | Previous completed-recording model, retained for existing setups. |
 | MAI Transcribe 2 Streaming | `mai-transcribe-2-streaming` | Streams microphone audio while recording; commits and pastes the final transcript after stop. |
 
 Select **Cloud → Microsoft**, enter the Azure resource root URL and API key,
@@ -21,8 +22,8 @@ service hostname for each mode while retaining the saved resource/key scope.
 Do not enter a project URL or append an API path. Keys remain in the OS
 keychain and are sent in request headers. Redirects are rejected.
 
-The completed-recording choice uses Azure Speech Fast Transcription with
-`enhancedMode.model=MAI-Transcribe-2` and verbatim output. It needs an Azure
+The completed-recording choices use Azure Speech Fast Transcription with
+`enhancedMode.model=MAI-Transcribe-2.5` (or `MAI-Transcribe-2`) and verbatim output. It needs an Azure
 resource with access to that service. The live choice additionally needs a
 Foundry deployment of **MAI-Transcribe-2-Streaming**. Enter its deployment name
 in the live model's deployment field; a blank field uses

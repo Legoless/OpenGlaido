@@ -39,9 +39,11 @@ test("ElevenLabs offers both Scribe modes for transcription only", () => {
   expect(elevenlabs.stt).toBe(true);
   expect(elevenlabs.chat).toBe(false);
   expect(elevenlabs.chatModels).toEqual([]);
-  expect(elevenlabs.defaultStt).toBe("scribe_v2");
-  expect(providerModelIds(elevenlabs, "stt", ["another-model"], "scribe_v2_realtime"))
-    .toEqual(["scribe_v2", "scribe_v2_realtime", "another-model"]);
+  expect(elevenlabs.defaultStt).toBe("scribe_v3");
+  expect(providerModelIds(elevenlabs, "stt", ["another-model"], "scribe_v3_live"))
+    .toEqual(["scribe_v3", "scribe_v3_live", "another-model"]);
+  expect(providerModelIds(elevenlabs, "stt", undefined, "scribe_v2_realtime"))
+    .toEqual(["scribe_v3", "scribe_v3_live", "scribe_v2_realtime"]);
 });
 
 test("Microsoft keeps both MAI modes and uses the account's resource root rather than an OpenAI URL", () => {
@@ -49,9 +51,9 @@ test("Microsoft keeps both MAI modes and uses the account's resource root rather
   expect(microsoft.stt).toBe(true);
   expect(microsoft.chat).toBe(false);
   expect(microsoft.chatModels).toEqual([]);
-  expect(microsoft.defaultStt).toBe("mai-transcribe-2");
+  expect(microsoft.defaultStt).toBe("mai-transcribe-2.5");
   expect(providerModelIds(microsoft, "stt", ["another-model"], "mai-transcribe-2-streaming"))
-    .toEqual(["mai-transcribe-2", "mai-transcribe-2-streaming", "another-model"]);
+    .toEqual(["mai-transcribe-2.5", "mai-transcribe-2-streaming", "mai-transcribe-2", "another-model"]);
   expect(endpointUrl("https://resource.services.ai.azure.com/", "stt", "microsoft"))
     .toBe("https://resource.services.ai.azure.com");
   const before = {
@@ -59,7 +61,7 @@ test("Microsoft keeps both MAI modes and uses the account's resource root rather
     llm_source: "off", llm_provider: "openai", llm_api_key: "llm-key",
   } as TranscriptionConfig;
   const patch = providerSelection(before, "stt", "microsoft")!;
-  expect(patch).toEqual({ stt_provider: "microsoft", endpoint_url: "", model_name: "mai-transcribe-2", api_key: "", stt_deployment: "" });
+  expect(patch).toEqual({ stt_provider: "microsoft", endpoint_url: "", model_name: "mai-transcribe-2.5", api_key: "", stt_deployment: "" });
   expect(editedModelKeys(patch)).toEqual([]);
   const selected = { ...before, ...patch, endpoint_url: "https://resource.services.ai.azure.com", api_key: "azure-key", stt_deployment: "custom-deployment" };
   expect(providerPreset(selected, "stt")?.id).toBe("microsoft");
@@ -222,10 +224,10 @@ test("backup key drafts and queued key edits remain attached to their provider a
 });
 
 test("backup availability follows live primary models across cloud and local transcription", () => {
-  for (const model_name of ["gpt-live-transcribe", "gpt-live-transcribe-2026-06-01", "scribe_v2_realtime", "mai-transcribe-2-streaming"]) {
+  for (const model_name of ["gpt-live-transcribe", "gpt-live-transcribe-2026-06-01", "scribe_v3_live", "scribe_v2_realtime", "mai-transcribe-2-streaming"]) {
     expect(hasLivePrimary({ stt_source: "cloud", model_name } as TranscriptionConfig)).toBe(true);
   }
-  for (const model_name of ["gpt-transcribe", "scribe_v2", "mai-transcribe-2", "gpt-live-transcribe-invalid", "whisper-1"]) {
+  for (const model_name of ["gpt-transcribe", "scribe_v3", "scribe_v2", "mai-transcribe-2.5", "mai-transcribe-2", "gpt-live-transcribe-invalid", "whisper-1"]) {
     expect(hasLivePrimary({ stt_source: "cloud", model_name } as TranscriptionConfig)).toBe(false);
   }
   expect(hasLivePrimary({ stt_source: "local", local_stt_model: "vibevoice-asr-streaming-7b" } as TranscriptionConfig)).toBe(true);

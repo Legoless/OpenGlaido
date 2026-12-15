@@ -231,9 +231,11 @@ fn request_body(model: &str, messages: &[Value], tools: &[Value], temperature: f
     if model.contains("gpt-oss") {
         body["reasoning_effort"] = json!("low");
     }
-    // OpenAI's GPT-6 Luna/Sol reject temperature and tools unless reasoning is off.
+    // OpenAI's GPT-6 Luna/Sol/Terra reject temperature and tools unless reasoning is off.
     let bare = model.strip_prefix("openai/").unwrap_or(model);
-    if bare.starts_with("gpt-6-luna") || bare.starts_with("gpt-6-sol") {
+    if bare.starts_with("gpt-6-luna") || bare.starts_with("gpt-6-sol")
+        || bare.starts_with("gpt-6.1-terra") || bare.starts_with("gpt-6-terra")
+    {
         body["reasoning_effort"] = json!("none");
     }
     body
@@ -390,7 +392,7 @@ mod tests {
         let body = request_body("gpt-5.4-mini", &messages, &[json!({"type": "function"})], 0.3);
         assert!(body.get("reasoning_effort").is_none() && body["tools"].as_array().unwrap().len() == 1);
         // GPT-6 Luna/Sol only take temperature and tools with reasoning off.
-        for model in ["gpt-6-luna", "openai/gpt-6-sol-2026-08"] {
+        for model in ["gpt-6-luna", "openai/gpt-6-sol-2026-08", "gpt-6.1-terra", "openai/gpt-6.1-terra"] {
             assert_eq!(request_body(model, &messages, &[], 0.3)["reasoning_effort"], "none", "{model}");
         }
     }

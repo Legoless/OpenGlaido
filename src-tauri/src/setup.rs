@@ -358,9 +358,9 @@ mod tests {
         Checks { config, hotkeys, mic: Mic::Granted, has_microphone: true, stt_model, stt_live_error: None, llm_model }
     }
 
-    /// Cloud Groq with both keys.
+    /// Default cloud providers (ElevenLabs STT + OpenAI LLM) with both keys.
     fn configured() -> TranscriptionConfig {
-        TranscriptionConfig { api_key: "gsk".into(), llm_api_key: "gsk".into(), ..Default::default() }
+        TranscriptionConfig { api_key: "el-key".into(), llm_api_key: "sk-key".into(), ..Default::default() }
     }
 
     fn levels(issues: &[SetupIssue]) -> Vec<(&str, &str)> {
@@ -388,7 +388,8 @@ mod tests {
         let default = TranscriptionConfig::default();
         let issues = compute(&checks(&default, &OK));
         assert_eq!(levels(&issues), [("stt", "error"), ("llm", "warning")]);
-        assert_eq!((issues[0].title.as_str(), issues[0].vars["provider"].as_str()), ("Add your {provider} API key", "Groq"));
+        assert_eq!((issues[0].title.as_str(), issues[0].vars["provider"].as_str()), ("Add your {provider} API key", "ElevenLabs"));
+        assert_eq!((issues[1].title.as_str(), issues[1].vars["provider"].as_str()), ("Add your {provider} API key", "OpenAI"));
         // Local servers and custom endpoints need no key; an empty endpoint needs setting up.
         let keyless = TranscriptionConfig { stt_provider: "custom".into(), llm_provider: "ollama".into(), ..Default::default() };
         assert!(compute(&checks(&keyless, &OK)).is_empty());
@@ -396,11 +397,11 @@ mod tests {
         assert_eq!(compute(&checks(&no_url, &OK))[0].title, "Set up transcription");
         let gemini = TranscriptionConfig { llm_provider: "gemini".into(), llm_api_key: String::new(), ..configured() };
         assert_eq!(compute(&checks(&gemini, &OK))[0].vars["provider"], "Google Gemini");
-        let elevenlabs = TranscriptionConfig {
-            stt_provider: "elevenlabs".into(), endpoint_url: "https://api.elevenlabs.io/v1/speech-to-text".into(),
+        let groq = TranscriptionConfig {
+            stt_provider: "groq".into(), endpoint_url: "https://api.groq.com/openai/v1/audio/transcriptions".into(),
             api_key: String::new(), llm_source: "off".into(), ..configured()
         };
-        assert_eq!(compute(&checks(&elevenlabs, &OK))[0].vars["provider"], "ElevenLabs");
+        assert_eq!(compute(&checks(&groq, &OK))[0].vars["provider"], "Groq");
     }
 
     #[test]
@@ -619,7 +620,7 @@ mod tests {
         assert_eq!(blocking(Purpose::Command), ["llm"]);
         let llm = issues.last().unwrap();
         assert_eq!(llm.title, "Add your {provider} API key");
-        assert_eq!(llm.vars["provider"], "Groq");
+        assert_eq!(llm.vars["provider"], "OpenAI");
         let denied = compute(&Checks { mic: Mic::Denied, ..checks(&config, &OK) });
         assert!(blocks(&denied[0], Purpose::Dictation));
     }

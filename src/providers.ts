@@ -24,7 +24,7 @@ export const isBackupRole = (role: ModelRole): role is BackupRole => BACKUP_ROLE
 /** Matches the backend's cloud live adapters, including pinned OpenAI model versions. */
 export function isCloudLiveModel(model: string): boolean {
   return model === "gpt-live-transcribe" || /^gpt-live-transcribe-\d{4}-\d{2}-\d{2}$/.test(model)
-    || model === "scribe_v2_realtime" || model === "mai-transcribe-2-streaming";
+    || model === "scribe_v3_live" || model === "scribe_v2_realtime" || model === "mai-transcribe-2-streaming";
 }
 
 export function hasLivePrimary(config: TranscriptionConfig): boolean {
@@ -66,9 +66,9 @@ export const PROVIDERS: Provider[] = [
     stt: true,
     chat: true,
     sttModels: ["gpt-transcribe", "gpt-live-transcribe", "gpt-4o-mini-transcribe", "whisper-1"],
-    chatModels: ["gpt-5.4-nano", "gpt-5.4-mini"],
+    chatModels: ["gpt-6-luna", "gpt-6.1-terra"],
     defaultStt: "gpt-transcribe",
-    defaultChat: "gpt-5.4-nano",
+    defaultChat: "gpt-6-luna",
     keyUrl: "https://platform.openai.com/api-keys",
   },
   {
@@ -77,9 +77,9 @@ export const PROVIDERS: Provider[] = [
     baseUrl: "https://api.elevenlabs.io/v1",
     stt: true,
     chat: false,
-    sttModels: ["scribe_v2", "scribe_v2_realtime"],
+    sttModels: ["scribe_v3", "scribe_v3_live"],
     chatModels: [],
-    defaultStt: "scribe_v2",
+    defaultStt: "scribe_v3",
     defaultChat: "",
     keyUrl: "https://elevenlabs.io/app/developers/api-keys",
   },
@@ -89,9 +89,9 @@ export const PROVIDERS: Provider[] = [
     baseUrl: "",
     stt: true,
     chat: false,
-    sttModels: ["mai-transcribe-2", "mai-transcribe-2-streaming"],
+    sttModels: ["mai-transcribe-2.5", "mai-transcribe-2-streaming", "mai-transcribe-2"],
     chatModels: [],
-    defaultStt: "mai-transcribe-2",
+    defaultStt: "mai-transcribe-2.5",
     defaultChat: "",
     keyUrl: "https://ai.azure.com/",
   },
@@ -102,9 +102,9 @@ export const PROVIDERS: Provider[] = [
     stt: true,
     chat: true,
     sttModels: ["openai/whisper-large-v3-turbo"],
-    chatModels: ["google/gemini-3.5-flash-lite", "openai/gpt-oss-120b"],
+    chatModels: ["openai/gpt-6-luna", "google/gemini-3.5-flash-lite", "google/gemini-4-hydrogen", "openai/gpt-oss-120b"],
     defaultStt: "openai/whisper-large-v3-turbo",
-    defaultChat: "google/gemini-3.5-flash-lite",
+    defaultChat: "openai/gpt-6-luna",
     keyUrl: "https://openrouter.ai/settings/keys",
   },
   {
@@ -113,9 +113,9 @@ export const PROVIDERS: Provider[] = [
     baseUrl: "https://api.mistral.ai/v1",
     stt: true,
     chat: true,
-    sttModels: ["voxtral-mini-latest"],
+    sttModels: ["voxtral-small-transcribe-3-0", "voxtral-mini-transcribe-3-0"],
     chatModels: ["mistral-small-latest"],
-    defaultStt: "voxtral-mini-latest",
+    defaultStt: "voxtral-small-transcribe-3-0",
     defaultChat: "mistral-small-latest",
     keyUrl: "https://console.mistral.ai/api-keys",
   },
@@ -126,7 +126,7 @@ export const PROVIDERS: Provider[] = [
     stt: false,
     chat: true,
     sttModels: [],
-    chatModels: ["gemini-3.5-flash-lite"],
+    chatModels: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
     defaultStt: "",
     defaultChat: "gemini-3.5-flash-lite",
     keyUrl: "https://aistudio.google.com/apikey",

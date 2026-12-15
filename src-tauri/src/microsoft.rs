@@ -4,14 +4,16 @@ use reqwest::{multipart::{Form, Part}, Url};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-pub const BATCH_MODEL: &str = "mai-transcribe-2";
+pub const BATCH_MODEL: &str = "mai-transcribe-2.5";
+pub const LEGACY_BATCH_MODEL: &str = "mai-transcribe-2";
 pub const LIVE_MODEL: &str = "mai-transcribe-2-streaming";
 pub const DEFAULT_DEPLOYMENT: &str = "MAI-Transcribe-2-Streaming";
 const ENDPOINT_ERROR: &str = "Transcription failed: check the Azure resource URL in Settings › Model";
 const KEY_ERROR: &str = "Transcription failed: check the API key in Settings › Model";
 const RESPONSE_ERROR: &str = "Transcription failed: unexpected response from the speech-to-text endpoint";
 
-pub fn is_model(model: &str) -> bool { matches!(model, BATCH_MODEL | LIVE_MODEL) }
+pub fn is_batch_model(model: &str) -> bool { matches!(model, BATCH_MODEL | LEGACY_BATCH_MODEL) }
+pub fn is_model(model: &str) -> bool { is_batch_model(model) || model == LIVE_MODEL }
 
 /// Accept resource roots only; never forward Azure keys to an arbitrary custom endpoint.
 fn resource_url(endpoint: &str, live: bool) -> Result<Url, String> {
@@ -77,7 +79,8 @@ pub fn live_session(config: &TranscriptionConfig, rate: u32) -> Value {
 }
 
 fn batch_definition(config: &TranscriptionConfig, vocabulary: &[String]) -> Value {
-    let mut definition = json!({ "enhancedMode": { "enabled": true, "model": "MAI-Transcribe-2", "modelOptions": { "transcribeStyle": "verbatim" } } });
+    let api_model = if config.model_name == LEGACY_BATCH_MODEL { "MAI-Transcribe-2" } else { "MAI-Transcribe-2.5" };
+    let mut definition = json!({ "enhancedMode": { "enabled": true, "model": api_model, "modelOptions": { "transcribeStyle": "verbatim" } } });
     if let Some(language) = single_language(config) { definition["locales"] = json!([language]); }
     let mut seen = std::collections::BTreeSet::new();
     let phrases: Vec<_> = vocabulary.iter().map(|phrase| phrase.trim())
@@ -93,7 +96,7 @@ fn transcript(response: &Value) -> Result<String, String> {
 }
 
 pub async fn transcribe(wav: Vec<u8>, config: &TranscriptionConfig, vocabulary: &[String]) -> Result<String, String> {
-    if config.model_name != BATCH_MODEL { return Err("Transcription failed: choose a Microsoft transcription model".into()); }
+    if !is_batch_model(&config.model_name) { return Err("Transcription failed: choose a Microsoft transcription model".into()); }
     let url = batch_url(&config.endpoint_url)?;
     let mut key = reqwest::header::HeaderValue::from_str(config.api_key.trim()).map_err(|_| KEY_ERROR)?;
     if config.api_key.trim().is_empty() { return Err(KEY_ERROR.into()); }
@@ -138,8 +141,12 @@ mod tests {
         config.languages.push("en".into());
         assert_eq!(live_session(&config, 24000)["session"]["audio"]["input"]["transcription"], json!({ "model": "my-custom-deployment", "language": null }));
         let definition = batch_definition(&config, &[" OpenGlaido ".into(), "OpenGlaido".into(), "".into(), "bad\nterm".into(), "東京".into()]);
+        assert_eq!(definition["enhancedMode"]["model"], json!("MAI-Transcribe-2.5"));
         assert_eq!(definition["phraseList"]["phrases"], json!(["OpenGlaido", "東京"]));
         assert!(definition.get("locales").is_none());
+        let legacy = TranscriptionConfig { model_name: LEGACY_BATCH_MODEL.into(), ..config.clone() };
+        assert!(validate_endpoint(&legacy).is_ok());
+        assert_eq!(batch_definition(&legacy, &[])["enhancedMode"]["model"], json!("MAI-Transcribe-2"));
         assert!(!live_session(&config, 24000).to_string().contains("keywords"));
         assert!(resource_url("https://test.cognitiveservices.azure.com", false).is_ok());
         assert!(resource_url("https://test.cognitiveservices.azure.com", true).is_ok());

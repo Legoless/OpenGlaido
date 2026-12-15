@@ -466,15 +466,21 @@ export function CloudSettings({ kind: role, config, save, errorNote }: { kind: M
         ? `GPT Transcribe · ${t("After recording")}`
         : openaiStt && id === "gpt-live-transcribe"
           ? `GPT Live Transcribe · ${t("Real time")}`
-          : elevenlabsStt && id === "scribe_v2"
-            ? `Scribe v2 · ${t("After recording")}`
-            : elevenlabsStt && id === "scribe_v2_realtime"
-              ? `Scribe v2 · ${t("Real time")}`
-              : microsoftStt && id === "mai-transcribe-2"
-                ? `MAI Transcribe 2 · ${t("After recording")}`
-                : microsoftStt && id === "mai-transcribe-2-streaming"
-                  ? `MAI Transcribe 2 · ${t("Real time")}`
-                  : id,
+          : elevenlabsStt && id === "scribe_v3"
+            ? `Scribe v3 · ${t("After recording")}`
+            : elevenlabsStt && id === "scribe_v3_live"
+              ? `Scribe v3 · ${t("Real time")}`
+              : elevenlabsStt && id === "scribe_v2"
+                ? `Scribe v2 · ${t("After recording")}`
+                : elevenlabsStt && id === "scribe_v2_realtime"
+                  ? `Scribe v2 · ${t("Real time")}`
+                  : microsoftStt && id === "mai-transcribe-2.5"
+                    ? `MAI Transcribe 2.5 · ${t("After recording")}`
+                    : microsoftStt && id === "mai-transcribe-2"
+                      ? `MAI Transcribe 2 · ${t("After recording")}`
+                      : microsoftStt && id === "mai-transcribe-2-streaming"
+                        ? `MAI Transcribe 2 · ${t("Real time")}`
+                        : id,
     })),
     ...(microsoftStt ? [] : [{ value: null, label: t("Other…") }]),
   ];
@@ -555,9 +561,9 @@ export function CloudSettings({ kind: role, config, save, errorNote }: { kind: M
       <SettingsRow
         icon={Box}
         title={t("Model")}
-        description={(openaiStt && model === "gpt-live-transcribe") || (elevenlabsStt && model === "scribe_v2_realtime") || (microsoftStt && model === "mai-transcribe-2-streaming")
+        description={(openaiStt && model === "gpt-live-transcribe") || (elevenlabsStt && (model === "scribe_v3_live" || model === "scribe_v2_realtime")) || (microsoftStt && model === "mai-transcribe-2-streaming")
           ? t("Streams while you speak; pastes when you stop.")
-          : (openaiStt && model === "gpt-transcribe") || (elevenlabsStt && model === "scribe_v2") || (microsoftStt && model === "mai-transcribe-2")
+          : (openaiStt && model === "gpt-transcribe") || (elevenlabsStt && (model === "scribe_v3" || model === "scribe_v2")) || (microsoftStt && (model === "mai-transcribe-2.5" || model === "mai-transcribe-2"))
             ? t("Transcribes after you stop recording.")
             : t("Pick one from the list or type its name")}
         note={

@@ -146,19 +146,19 @@ pub struct McpServerPrefs {
 impl Default for TranscriptionConfig {
     fn default() -> Self {
         Self {
-            endpoint_url: "https://api.groq.com/openai/v1/audio/transcriptions".to_string(),
+            endpoint_url: "https://api.elevenlabs.io/v1/speech-to-text".to_string(),
             api_key: "".to_string(),
-            model_name: "whisper-large-v3-turbo".to_string(),
+            model_name: "scribe_v3".to_string(),
             temperature: Some(0.0),
-            llm_endpoint_url: Some("https://api.groq.com/openai/v1/chat/completions".to_string()),
+            llm_endpoint_url: Some("https://api.openai.com/v1/chat/completions".to_string()),
             llm_model_name: Some(DEFAULT_LLM_MODEL.to_string()),
             stt_source: "cloud".to_string(),
-            stt_provider: "groq".to_string(),
+            stt_provider: "elevenlabs".to_string(),
             stt_deployment: String::new(),
             stt_backup_1_enabled: false,
             stt_backup_1_provider: "elevenlabs".into(),
             stt_backup_1_endpoint_url: "https://api.elevenlabs.io/v1/speech-to-text".into(),
-            stt_backup_1_model_name: "scribe_v2_realtime".into(),
+            stt_backup_1_model_name: "scribe_v3_live".into(),
             stt_backup_1_api_key: String::new(),
             stt_backup_1_deployment: String::new(),
             stt_backup_2_enabled: false,
@@ -170,7 +170,7 @@ impl Default for TranscriptionConfig {
             stt_backup_3_enabled: false,
             stt_backup_3_provider: "elevenlabs".into(),
             stt_backup_3_endpoint_url: "https://api.elevenlabs.io/v1/speech-to-text".into(),
-            stt_backup_3_model_name: "scribe_v2_realtime".into(),
+            stt_backup_3_model_name: "scribe_v3_live".into(),
             stt_backup_3_api_key: String::new(),
             stt_backup_3_deployment: String::new(),
             stt_backup_4_enabled: false,
@@ -181,7 +181,7 @@ impl Default for TranscriptionConfig {
             stt_backup_4_deployment: String::new(),
             local_stt_model: "whisper-large-v3-turbo-q5".to_string(),
             llm_source: "cloud".to_string(),
-            llm_provider: "groq".to_string(),
+            llm_provider: "openai".to_string(),
             local_llm_model: "gemma-4-e2b-it-q4km".to_string(),
             llm_api_key: String::new(),
             provider_keys_migrated: false,
@@ -224,14 +224,19 @@ impl Default for TranscriptionConfig {
     }
 }
 
-const DEFAULT_LLM_MODEL: &str = "openai/gpt-oss-20b";
+const DEFAULT_LLM_MODEL: &str = "gpt-6-luna";
+const GROQ_DEFAULT_LLM_MODEL: &str = "openai/gpt-oss-20b";
 
-/// The cloud preset an endpoint belongs to (no URL = the default preset).
-fn provider_of(url: &str) -> String {
+/// The cloud preset an endpoint belongs to (no URL = the role's default preset).
+fn provider_of(url: &str, default_provider: &str) -> String {
     match host_of(url).as_str() {
-        "api.groq.com" | "" => "groq",
+        "" => default_provider,
+        "api.groq.com" => "groq",
         "api.openai.com" => "openai",
         "api.elevenlabs.io" => "elevenlabs",
+        "api.mistral.ai" => "mistral",
+        "openrouter.ai" => "openrouter",
+        "generativelanguage.googleapis.com" => "gemini",
         _ => "custom",
     }
     .to_string()
@@ -335,19 +340,19 @@ impl TranscriptionConfig {
         }
         let llm_url = config.llm_endpoint_url.clone().unwrap_or_default();
         if old.get("stt_provider").is_none() {
-            config.stt_provider = provider_of(&config.endpoint_url);
             // The old UI allowed clearing the URL; presets hide it, so start from the default provider's.
             if config.endpoint_url.trim().is_empty() {
                 config.endpoint_url = Self::default().endpoint_url;
             }
+            config.stt_provider = provider_of(&config.endpoint_url, "elevenlabs");
         }
         if old.get("llm_provider").is_none() {
-            config.llm_provider = provider_of(&llm_url);
+            config.llm_provider = provider_of(&llm_url, "openai");
         }
         // Groq shut these down on 2026-08-16.
         let dead = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
         if host_of(&llm_url) == "api.groq.com" && config.llm_model_name.as_deref().is_some_and(|m| dead.contains(&m.trim())) {
-            config.llm_model_name = Some(DEFAULT_LLM_MODEL.to_string());
+            config.llm_model_name = Some(GROQ_DEFAULT_LLM_MODEL.to_string());
         }
         // A local model the catalog no longer has → the recommended one, so saving never fails on it.
         let default = Self::default();
@@ -600,6 +605,29 @@ fn is_elevenlabs(config: &TranscriptionConfig) -> bool {
     config.stt_provider == "elevenlabs" || host_of(&config.endpoint_url) == "api.elevenlabs.io"
 }
 
+fn is_mistral(config: &TranscriptionConfig) -> bool {
+    config.stt_provider == "mistral" || host_of(&config.endpoint_url) == "api.mistral.ai"
+}
+
+fn mistral_context_bias(vocabulary: &[String]) -> Vec<String> {
+    let mut terms = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for phrase in vocabulary {
+        if phrase.chars().any(char::is_control) {
+            continue;
+        }
+        let term = phrase.trim();
+        if term.is_empty() || !seen.insert(term.to_string()) {
+            continue;
+        }
+        terms.push(term.to_string());
+        if terms.len() == 100 {
+            break;
+        }
+    }
+    terms
+}
+
 fn transcription_fields(config: &TranscriptionConfig, vocabulary: &[String]) -> Vec<(&'static str, String)> {
     if is_elevenlabs(config) {
         let mut fields = vec![
@@ -612,6 +640,12 @@ fn transcription_fields(config: &TranscriptionConfig, vocabulary: &[String]) -> 
             fields.push(("language_code", (*language).to_string()));
         }
         fields.extend(crate::realtime::elevenlabs_keyterms(vocabulary, false).into_iter().map(|term| ("keyterms", term)));
+        return fields;
+    }
+    if is_mistral(config) {
+        let mut fields = vec![("model", config.model_name.clone())];
+        fields.extend(language_fields(&config.model_name, &config.languages));
+        fields.extend(mistral_context_bias(vocabulary).into_iter().map(|term| ("context_bias", term)));
         return fields;
     }
     let mut fields = vec![("model", config.model_name.clone())];
@@ -770,7 +804,11 @@ mod tests {
     #[tokio::test]
     async fn cloud_upload_uses_the_selected_provider_contract() {
         use tokio::io::AsyncWriteExt;
-        for elevenlabs in [false, true] {
+        for (provider, path, model) in [
+            ("openai", "audio/transcriptions", "gpt-transcribe"),
+            ("elevenlabs", "speech-to-text", "scribe_v3"),
+            ("mistral", "audio/transcriptions", "voxtral-small-transcribe-3-0"),
+        ] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
             let server = tokio::spawn(async move {
@@ -779,31 +817,44 @@ mod tests {
                 let headers = request.split("\r\n\r\n").next().unwrap().to_lowercase();
                 let has_field = |name: &str, value: &str| request.contains(&format!("name=\"{name}\"\r\n\r\n{value}\r\n"));
                 assert!(request.contains("filename=\"audio.wav\""));
-                if elevenlabs {
-                    assert!(headers.starts_with("post /v1/speech-to-text "));
-                    assert!(headers.contains("xi-api-key: fake-key"));
-                    assert!(!headers.contains("authorization:"));
-                    assert!(has_field("model_id", "scribe_v2"));
-                    assert!(has_field("language_code", "en"));
-                    assert!(has_field("keyterms", "ACME, Inc."));
-                    assert!(has_field("keyterms", "OpenGlaido"));
-                    assert!(has_field("tag_audio_events", "false"));
-                    assert!(!request.contains("name=\"prompt\"") && !request.contains("name=\"model\""));
-                } else {
-                    assert!(headers.starts_with("post /v1/audio/transcriptions "));
-                    assert!(headers.contains("authorization: bearer fake-key"));
-                    assert!(!headers.contains("xi-api-key:"));
-                    assert!(has_field("model", "gpt-transcribe"));
-                    assert!(has_field("languages[]", "en"));
-                    assert!(has_field("prompt", "ACME, Inc., OpenGlaido"));
+                match provider {
+                    "elevenlabs" => {
+                        assert!(headers.starts_with("post /v1/speech-to-text "));
+                        assert!(headers.contains("xi-api-key: fake-key"));
+                        assert!(!headers.contains("authorization:"));
+                        assert!(has_field("model_id", "scribe_v3"));
+                        assert!(has_field("language_code", "en"));
+                        assert!(has_field("keyterms", "ACME, Inc."));
+                        assert!(has_field("keyterms", "OpenGlaido"));
+                        assert!(has_field("tag_audio_events", "false"));
+                        assert!(!request.contains("name=\"prompt\"") && !request.contains("name=\"model\""));
+                    }
+                    "mistral" => {
+                        assert!(headers.starts_with("post /v1/audio/transcriptions "));
+                        assert!(headers.contains("authorization: bearer fake-key"));
+                        assert!(!headers.contains("xi-api-key:"));
+                        assert!(has_field("model", "voxtral-small-transcribe-3-0"));
+                        assert!(has_field("language", "en"));
+                        assert!(has_field("context_bias", "ACME, Inc."));
+                        assert!(has_field("context_bias", "OpenGlaido"));
+                        assert!(!request.contains("name=\"prompt\"") && !request.contains("name=\"temperature\""));
+                    }
+                    _ => {
+                        assert!(headers.starts_with("post /v1/audio/transcriptions "));
+                        assert!(headers.contains("authorization: bearer fake-key"));
+                        assert!(!headers.contains("xi-api-key:"));
+                        assert!(has_field("model", "gpt-transcribe"));
+                        assert!(has_field("languages[]", "en"));
+                        assert!(has_field("prompt", "ACME, Inc., OpenGlaido"));
+                    }
                 }
                 let body = r#"{"text":"  Hello, OpenGlaido.  ","language_code":"en"}"#;
                 socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
             });
             let config = TranscriptionConfig {
-                stt_provider: if elevenlabs { "elevenlabs" } else { "openai" }.into(),
-                endpoint_url: format!("http://{address}/v1/{}", if elevenlabs { "speech-to-text" } else { "audio/transcriptions" }),
-                model_name: if elevenlabs { "scribe_v2" } else { "gpt-transcribe" }.into(),
+                stt_provider: provider.into(),
+                endpoint_url: format!("http://{address}/v1/{path}"),
+                model_name: model.into(),
                 api_key: "fake-key".into(),
                 languages: vec!["en".into()],
                 llm_source: "off".into(),
@@ -1021,7 +1072,7 @@ mod tests {
     #[test]
     fn blank_stt_endpoint_gets_the_default_provider_url() {
         let cfg = TranscriptionConfig::from_json(r#"{"endpoint_url":"  "}"#).unwrap();
-        assert_eq!((cfg.stt_provider.as_str(), cfg.endpoint_url), ("groq", TranscriptionConfig::default().endpoint_url));
+        assert_eq!((cfg.stt_provider.as_str(), cfg.endpoint_url), ("elevenlabs", TranscriptionConfig::default().endpoint_url));
     }
 
     #[test]
@@ -1034,14 +1085,17 @@ mod tests {
         // No language model set up → off.
         for json in [r#"{"llm_endpoint_url":null}"#, r#"{"llm_model_name":" "}"#] {
             let cfg = TranscriptionConfig::from_json(json).unwrap();
-            assert_eq!((cfg.llm_source.as_str(), cfg.llm_provider.as_str()), ("off", "groq"));
+            assert_eq!((cfg.llm_source.as_str(), cfg.llm_provider.as_str()), ("off", "openai"));
             // …with the default endpoint, so switching to Cloud later works.
             assert_eq!(cfg.llm_endpoint_url, TranscriptionConfig::default().llm_endpoint_url);
         }
         // Groq's retired Llama models move to gpt-oss; other hosts keep theirs.
         for model in ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"] {
-            let cfg = TranscriptionConfig::from_json(&json!({ "llm_model_name": model }).to_string()).unwrap();
-            assert_eq!(cfg.llm_model_name.as_deref(), Some(DEFAULT_LLM_MODEL));
+            let cfg = TranscriptionConfig::from_json(&json!({
+                "llm_endpoint_url": "https://api.groq.com/openai/v1/chat/completions",
+                "llm_model_name": model,
+            }).to_string()).unwrap();
+            assert_eq!((cfg.llm_provider.as_str(), cfg.llm_model_name.as_deref()), ("groq", Some(GROQ_DEFAULT_LLM_MODEL)));
         }
         let json = json!({ "llm_endpoint_url": "https://example.com/v1/chat/completions", "llm_model_name": "llama-3.1-8b-instant" });
         let cfg = TranscriptionConfig::from_json(&json.to_string()).unwrap();
@@ -1068,13 +1122,12 @@ mod tests {
 
     #[test]
     fn old_default_config_file_becomes_todays_default() {
-        // config.json as the previous version wrote it with untouched settings.
+        // config.json as an older version wrote it without provider/source fields.
         let mut old = serde_json::to_value(TranscriptionConfig::default()).unwrap();
         let fields = old.as_object_mut().unwrap();
         for key in ["stt_source", "stt_provider", "local_stt_model", "llm_source", "llm_provider", "local_llm_model", "llm_api_key"] {
             fields.remove(key).unwrap();
         }
-        fields.insert("llm_model_name".into(), json!("llama-3.3-70b-versatile"));
         assert_eq!(TranscriptionConfig::from_json(&old.to_string()).unwrap(), TranscriptionConfig::default());
     }
 
@@ -1085,7 +1138,8 @@ mod tests {
             let model = models::find(id).unwrap();
             assert!(model.kind == kind && model.recommended, "{id}");
         }
-        assert_eq!(cfg.llm_model_name.as_deref(), Some("openai/gpt-oss-20b"));
+        assert_eq!((cfg.stt_provider.as_str(), cfg.model_name.as_str()), ("elevenlabs", "scribe_v3"));
+        assert_eq!((cfg.llm_provider.as_str(), cfg.llm_model_name.as_deref()), ("openai", Some("gpt-6-luna")));
     }
 
     #[test]
@@ -1145,7 +1199,7 @@ mod tests {
         }"#).unwrap();
         assert_eq!(cfg.live_backup_configs().len(), 2);
         assert_eq!(cfg.stt_backup_3_provider, "elevenlabs");
-        assert_eq!(cfg.stt_backup_3_model_name, "scribe_v2_realtime");
+        assert_eq!(cfg.stt_backup_3_model_name, "scribe_v3_live");
         assert_eq!(cfg.stt_backup_4_provider, "openai");
         assert_eq!(cfg.stt_backup_4_model_name, "gpt-live-transcribe");
         assert!(!cfg.stt_backup_3_enabled && !cfg.stt_backup_4_enabled);
@@ -1172,11 +1226,11 @@ mod tests {
 
     #[test]
     fn fourth_and_fifth_providers_validate_live_models_and_azure_settings() {
-        let mut cfg = TranscriptionConfig { stt_backup_3_model_name: "scribe_v2".into(), stt_backup_4_model_name: "whisper-1".into(), ..Default::default() };
+        let mut cfg = TranscriptionConfig { stt_backup_3_model_name: "scribe_v3".into(), stt_backup_4_model_name: "whisper-1".into(), ..Default::default() };
         assert!(cfg.validate_models().is_ok());
         cfg.stt_backup_3_enabled = true;
         assert!(cfg.validate_models().unwrap_err().contains("real-time model"));
-        cfg.stt_backup_3_model_name = "scribe_v2_realtime".into();
+        cfg.stt_backup_3_model_name = "scribe_v3_live".into();
         cfg.stt_backup_4_enabled = true;
         assert!(cfg.validate_models().unwrap_err().contains("real-time model"));
         cfg.stt_backup_4_provider = "microsoft".into();
