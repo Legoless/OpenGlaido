@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertDraft, assertNewRelease, assertSource, readBuilds, releaseDraftNotes, releaseManifest, releaseVersion, repositoryApiPath, type BuildReceipt } from "./release";
+import { ALL_PLATFORMS, assertDraft, assertNewRelease, assertPublishPlatforms, assertSource, parseReleaseArgs, readBuilds, releaseDraftNotes, releaseManifest, releasePublishedNotes, releaseVersion, repositoryApiPath, type BuildReceipt } from "./release";
 import { buildPlan } from "./release-build";
 import { checkChangelog } from "./check-changelog";
 import { formatReleaseNotes, type ChangelogRelease } from "../src/changelog";
@@ -231,4 +231,31 @@ test("build plans use complete native Apple Silicon and Windows x64 packages", (
     expect(() => buildPlan(platform, architecture, version)).toThrow();
   }
   expect(() => buildPlan("darwin", "arm64", "0.1.1-beta.1")).toThrow();
+});
+
+test("publish CLI parsing and platform completeness guard prevent accidental partial publishes", () => {
+  expect(parseReleaseArgs([])).toEqual({ action: "help", allowPartial: false });
+  expect(parseReleaseArgs(["check"])).toEqual({ action: "check", allowPartial: false });
+  expect(parseReleaseArgs(["verify", "release-artifacts/2.2.0"])).toEqual({ action: "verify", directory: "release-artifacts/2.2.0", allowPartial: false });
+  expect(parseReleaseArgs(["upload", "release-artifacts/2.2.0"])).toEqual({ action: "upload", directory: "release-artifacts/2.2.0", allowPartial: false });
+  expect(parseReleaseArgs(["upload", "release-artifacts/2.2.0", "--publish"])).toEqual({ action: "publish", directory: "release-artifacts/2.2.0", allowPartial: false });
+  expect(parseReleaseArgs(["publish", "release-artifacts/2.2.0"])).toEqual({ action: "publish", directory: "release-artifacts/2.2.0", allowPartial: false });
+  expect(parseReleaseArgs(["publish", "release-artifacts/2.2.0", "--allow-partial"])).toEqual({ action: "publish", directory: "release-artifacts/2.2.0", allowPartial: true });
+  for (const invalid of [
+    ["unknown"],
+    ["check", "release-artifacts/2.2.0"],
+    ["upload"],
+    ["publish"],
+    ["upload", "release-artifacts/2.2.0", "--allow-partial"],
+    ["verify", "release-artifacts/2.2.0", "--publish"],
+    ["publish", "release-artifacts/2.2.0", "--bogus"],
+  ]) {
+    expect(() => parseReleaseArgs(invalid)).toThrow();
+  }
+  assertPublishPlatforms([...ALL_PLATFORMS]);
+  expect(() => assertPublishPlatforms(["darwin-aarch64"])).toThrow("missing: windows-x86_64, linux-x86_64");
+  assertPublishPlatforms(["darwin-aarch64"], true);
+  const published = releasePublishedNotes(entry, commit, [...ALL_PLATFORMS]);
+  expect(published).toStartWith(`${formatReleaseNotes(entry)}\n\n---\n\n`);
+  expect(published).not.toContain("Test these packages before publishing.");
 });

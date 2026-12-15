@@ -47,6 +47,7 @@ bun run release:check
 bun run release:build
 bun run release:verify release-artifacts/0.1.0
 bun run release:upload release-artifacts/0.1.0
+bun run release:publish release-artifacts/0.1.0
 ```
 
 Replace `0.1.0` with the version being released. `release:build` runs the checks, builds the
@@ -74,13 +75,13 @@ supported, and local models stay macOS-only.
 
 ## Publish when ready
 
-Upload creates one **unpublished draft release**. Its user-facing notes and the updater
-manifest notes come from the version's `changelog.json` entry. Review the generated
-notes and test the packages, including a real upgrade from an older installed version
-with dictation/commands in progress. Author note changes in the changelog before
-building so the bundled viewer, updater, and GitHub notes stay aligned.
-When release is authorized, publish the draft as a stable release and mark it as the latest.
-That is the point at which installed clients can receive it automatically.
+`release:upload` creates one **unpublished draft release**; `release:publish` (or `release:upload --publish`)
+runs the same verification and uploads, requires all three platforms (`darwin-aarch64`,
+`windows-x86_64`, `linux-x86_64`, unless `--allow-partial` is passed), and publishes the release
+as Latest automatically via `gh` with no browser step. Its user-facing notes and the updater
+manifest notes come from the version's `changelog.json` entry. Author note changes in the changelog
+before building so the bundled viewer, updater, and GitHub notes stay aligned. That publication
+step is the point at which installed clients can receive the update automatically.
 
 The repository can remain private during testing. Public clients cannot fetch private assets,
 and draft releases never enter the update feed. Make the repository public before launching;

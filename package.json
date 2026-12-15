@@ -12,6 +12,7 @@
     "release:check": "bun scripts/release.ts check",
     "release:verify": "bun scripts/release.ts verify",
     "release:upload": "bun scripts/release.ts upload",
+    "release:publish": "bun scripts/release.ts publish",
     "check:locales": "bun scripts/check-locales.ts",
     "check:changelog": "bun scripts/check-changelog.ts",
     "prepare:microsoft": "bun scripts/prepare-microsoft-runtime.ts"

@@ -14,7 +14,37 @@ export function releaseVersion(tauri: string, cargo: string, npm: string): strin
   return tauri;
 }
 
-type Release = { id: number; tag_name: string; target_commitish: string; draft: boolean; html_url: string };
+type Release = { id: number; tag_name: string; target_commitish: string; draft: boolean; html_url: string; assets?: { name: string }[] };
+
+export const ALL_PLATFORMS = ["darwin-aarch64", "windows-x86_64", "linux-x86_64"] as const;
+
+export function assertPublishPlatforms(platforms: string[], allowPartial = false) {
+  if (allowPartial) return;
+  const missing = ALL_PLATFORMS.filter((platform) => !platforms.includes(platform));
+  if (missing.length) {
+    throw new Error(`Refusing to publish without all platforms (missing: ${missing.join(", ")}); assemble them or pass --allow-partial`);
+  }
+}
+
+export function parseReleaseArgs(argv: string[]): { action: "help" | "check" | "verify" | "upload" | "publish"; directory?: string; allowPartial: boolean } {
+  const [action, ...rest] = argv;
+  if (!action || action === "--help") return { action: "help", allowPartial: false };
+  if (!["check", "verify", "upload", "publish"].includes(action)) throw new Error("Unknown release action");
+  const flags = new Set(rest.filter((arg) => arg.startsWith("-")));
+  const positional = rest.filter((arg) => !arg.startsWith("-"));
+  for (const flag of flags) {
+    if (!["--publish", "--allow-partial"].includes(flag)) throw new Error(`Unknown release flag: ${flag}`);
+  }
+  const resolved = action === "upload" && flags.has("--publish") ? "publish" : (action as "check" | "verify" | "upload" | "publish");
+  if (flags.has("--publish") && action !== "upload") throw new Error("--publish is only valid with upload");
+  if (flags.has("--allow-partial") && resolved !== "publish") throw new Error("--allow-partial is only valid when publishing");
+  if (resolved === "check") {
+    if (positional.length) throw new Error("check does not accept a release folder");
+    return { action: "check", allowPartial: false };
+  }
+  if (positional.length !== 1) throw new Error("Specify the locally built release folder");
+  return { action: resolved, directory: positional[0], allowPartial: flags.has("--allow-partial") };
+}
 
 export function assertNewRelease(releases: Pick<Release, "tag_name">[], tag: string, tagExists: boolean) {
   if (releases.some((release) => release.tag_name === tag) || tagExists) {
@@ -61,6 +91,10 @@ export function releaseManifest(files: string[], repository: string, version: st
 
 export function releaseDraftNotes(entry: ChangelogRelease, commit: string, platforms: string[]) {
   return `${formatReleaseNotes(entry)}\n\n---\n\nLocally built from ${commit}.\n\nIncluded platforms: ${platforms.join(", ")}. Test these packages before publishing. macOS packages are Developer ID signed and notarized; Windows packages, when included, have updater signatures but no Authenticode certificate configured. Linux packages, when included, are an x64 AppImage and deb with updater signatures.`;
+}
+
+export function releasePublishedNotes(entry: ChangelogRelease, commit: string, platforms: string[]) {
+  return `${formatReleaseNotes(entry)}\n\n---\n\nLocally built from ${commit}.\n\nIncluded platforms: ${platforms.join(", ")}. macOS packages are Developer ID signed and notarized; Windows packages, when included, have updater signatures but no Authenticode certificate configured. Linux packages, when included, are an x64 AppImage and deb with updater signatures.`;
 }
 
 export type BuildReceipt = {
@@ -184,13 +218,12 @@ function assertUnusedVersion(version: string) {
 }
 
 async function main() {
-  const action = process.argv[2];
-  if (!action || action === "--help") {
-    console.log("Local releases: check | verify <release-folder> | upload <release-folder>\nBuild with bun run release:build. Upload creates an unpublished GitHub draft using gh auth; it never builds, signs, commits, or publishes.");
+  const parsed = parseReleaseArgs(process.argv.slice(2));
+  if (parsed.action === "help") {
+    console.log("Local releases: check | verify <release-folder> | upload <release-folder> [--publish] [--allow-partial] | publish <release-folder> [--allow-partial]\nBuild with bun run release:build. Upload creates an unpublished GitHub draft using gh auth; publish uploads all platforms and marks the release as latest.");
     return;
   }
-  if (!["check", "verify", "upload"].includes(action)) throw new Error("Unknown release action");
-  if (action !== "check" && !process.argv[3]) throw new Error("Specify the locally built release folder");
+  const action = parsed.action;
   const config = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
   const cargo = Bun.TOML.parse(readFileSync("src-tauri/Cargo.toml", "utf8")) as { package: { version: string } };
   const version = releaseVersion(config.version, cargo.package.version, JSON.parse(readFileSync("package.json", "utf8")).version);
@@ -201,7 +234,8 @@ async function main() {
     console.log(`Ready for local release v${version} from ${sha}`);
     return;
   }
-  const build = readBuilds(resolve(process.argv[3]), version);
+  const build = readBuilds(resolve(parsed.directory!), version);
+  if (action === "publish") assertPublishPlatforms(build.platforms, parsed.allowPartial);
   const directory = mkdtempSync(join(tmpdir(), "openglaido-upload-"));
   try {
     // Freeze finished packages before verification/upload; never read mutable build outputs later.
@@ -222,16 +256,27 @@ async function main() {
     assertUnusedVersion(version);
     const manifestPath = join(directory, "latest.json");
     writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+    const uploadFiles = [...files, manifestPath];
     const release: Release = github("releases", "POST", {
       tag_name: `v${version}`, target_commitish: sha, name: `OpenGlaido ${version}`,
-      body: releaseDraftNotes(entry, sha, build.platforms),
+      body: action === "publish" ? releasePublishedNotes(entry, sha, build.platforms) : releaseDraftNotes(entry, sha, build.platforms),
       draft: true, prerelease: false, make_latest: "false",
     });
-    for (const file of [...files, manifestPath]) {
+    for (const file of uploadFiles) {
       assertDraft(github(`releases/${release.id}`), version, sha);
       command(["gh", "release", "upload", `v${version}`, file, "--repo", `https://github.com/${REPOSITORY}`]);
     }
-    assertDraft(github(`releases/${release.id}`), version, sha);
+    const finalDraft: Release = github(`releases/${release.id}`);
+    assertDraft(finalDraft, version, sha);
+    if (action === "publish") {
+      const uploadedNames = new Set((finalDraft.assets ?? []).map((asset) => asset.name));
+      for (const file of uploadFiles) {
+        if (!uploadedNames.has(basename(file))) throw new Error(`Uploaded release is missing asset: ${basename(file)}`);
+      }
+      const published: Release = github(`releases/${release.id}`, "PATCH", { draft: false, make_latest: "true" });
+      console.log(`Published latest release: ${published.html_url}`);
+      return;
+    }
     console.log(`Unpublished draft uploaded: ${release.html_url}`);
   } finally {
     rmSync(directory, { recursive: true, force: true });
