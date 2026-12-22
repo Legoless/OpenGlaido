@@ -239,6 +239,26 @@ impl HotkeyEngine {
         self.lock().pairs[idx].hold.as_ref().is_some_and(|b| b.key.is_none())
     }
 
+    /// The hold of pair `idx` may still turn out to be a hands-free tap (⌃⌥⇧ over ⌃⌥).
+    pub fn tap_pending(&self, idx: usize) -> bool {
+        self.lock().pairs[idx].tap_pending()
+    }
+
+    /// The hold of pair `idx` is down: its release or abort was not sent yet.
+    pub fn hold_active(&self, idx: usize) -> bool {
+        self.lock().pairs[idx].hold_active()
+    }
+
+    /// The hands-free tap of pair `idx` is its hold plus other modifiers, which need time to join.
+    pub fn tap_adds_modifiers(&self, idx: usize) -> bool {
+        self.lock().pairs[idx].tap_adds_modifiers()
+    }
+
+    /// Lets a typed shortcut that contains the hold keys pass without stopping a hands-free recording.
+    pub fn set_hands_free(&self, hands_free: bool) {
+        self.lock().hands_free = hands_free;
+    }
+
     /// Arms/disarms Esc -> `HotkeyEvent::Cancel` (and consumes Esc while armed where possible).
     pub fn set_recording(&self, recording: bool) {
         self.update_armed(|st| st.recording = recording);

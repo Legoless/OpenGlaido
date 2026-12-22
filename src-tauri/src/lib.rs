@@ -42,12 +42,18 @@ const TRAY_ID: &str = "main";
 const CONFIG_FILE: &str = "config.json";
 /// Hold-to-talk presses shorter than this are treated as accidental taps and cancelled.
 const MIN_HOLD: Duration = Duration::from_millis(300);
+/// A hands-free shortcut that contains the hold (fn+Space, ⌃⌥⇧) must be complete this soon after
+/// the hold went down. A longer press is hold-to-talk: letting go stops.
+const MAX_TAP: Duration = Duration::from_millis(500);
+/// Cancelled recordings at least this long stay in History with Retry if they contain speech.
+const MIN_KEPT_CANCEL: Duration = Duration::from_secs(1);
 /// Give another key time to complete a modifier shortcut. Fn is the primary dictation key,
-/// so it uses a shorter grace period; ordinary editing modifiers retain the longer one.
+/// so it uses a shorter grace period; ordinary editing modifiers retain the longer one, and so
+/// does Fn when a hands-free tap adds a modifier to it (fn+⌃).
 const HOLD_START_DELAY: Duration = Duration::from_millis(150);
 
-fn hold_start_delay(binding: &str) -> Duration {
-    if binding == "Fn" { Duration::from_millis(60) } else { HOLD_START_DELAY }
+fn hold_start_delay(binding: &str, tap_adds_modifiers: bool) -> Duration {
+    if binding == "Fn" && !tap_adds_modifiers { Duration::from_millis(60) } else { HOLD_START_DELAY }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,13 +82,15 @@ fn transition(mode: Mode, event: HotkeyEvent, held: Duration, pending: bool) -> 
     match (mode, event) {
         (Idle, HoldPressed) => (Hold, Effect::Start),
         (Idle, TogglePressed) => (HandsFree, Effect::Start),
-        (Hold, HoldReleased) if held < MIN_HOLD => (Idle, Effect::Cancel),
-        (Hold, HoldReleased) => (Idle, Effect::Stop),
+        // A recording keeps the mode it starts in. Only fn+Space may still be completed: the bar
+        // doesn't wait for a Space, while a tap of ⌃⌥⇧ is told from a hold before the start.
+        (Hold, TogglePressed) if held < MAX_TAP => (HandsFree, if pending { Effect::Start } else { Effect::None }),
+        (Hold, HoldTapped) if pending && held < MAX_TAP => (HandsFree, Effect::Start),
+        (Hold, HoldReleased | HoldTapped) if held < MIN_HOLD => (Idle, Effect::Cancel),
+        (Hold | HandsFreeHoldDown, HoldReleased | HoldTapped) => (Idle, Effect::Stop),
         (Hold, HoldAborted) => (Idle, Effect::Cancel),
-        (Hold, TogglePressed) => (HandsFree, if pending { Effect::Start } else { Effect::None }),
         (HandsFree, HoldPressed) => (HandsFreeHoldDown, Effect::None),
         (HandsFreeHoldDown, HoldAborted) => (HandsFree, Effect::None),
-        (HandsFreeHoldDown, HoldReleased) => (Idle, Effect::Stop),
         (HandsFree | HandsFreeHoldDown, TogglePressed | Submit) => (Idle, Effect::Stop),
         (Hold | HandsFree | HandsFreeHoldDown, Cancel) => (Idle, Effect::Cancel),
         _ => (mode, Effect::None),
@@ -933,6 +941,7 @@ fn set_mode(app: &AppHandle, state: &AppState, mode: &mut Mode, next: Mode) {
     // A Fn hold upgraded with Space shows its cancel button. Only once the bar shows the
     // recording: during a hold's delayed start, `recording` is already set but the bar is hidden.
     let hands_free = is_hands_free(next);
+    engine.set_hands_free(hands_free);
     if state.hands_free.swap(hands_free, Ordering::SeqCst) != hands_free && state.hud.lock().unwrap().recording {
         update_hud(app);
     }
@@ -1013,7 +1022,8 @@ fn begin_capture(app: &AppHandle, state: &AppState, started: Instant, purpose: P
     state.command.store(purpose == Purpose::Command, Ordering::SeqCst);
     state.hands_free.store(is_hands_free(next), Ordering::SeqCst);
     // The modifier-only shortcut grace is over. Window switching must no longer spoil this
-    // dictation hold, including while a slow microphone is opening.
+    // dictation hold, nor a typed shortcut stop hands-free, while a slow microphone is opening.
+    app.state::<HotkeyEngine>().set_hands_free(is_hands_free(next));
     app.state::<HotkeyEngine>().set_dictation_active(purpose == Purpose::Dictation);
     if let Some(original) = focus.as_ref() {
         watch_recording_focus(app, started, original.clone());
@@ -1130,10 +1140,65 @@ fn cancel_capture(app: &AppHandle, state: &AppState) {
     let epoch = state.session.lock().unwrap().as_ref().and_then(|session| session.workflow.as_ref().map(|capture| capture.epoch));
     if let Some(epoch) = epoch { record_workflow_event(state, Some(epoch), "cancelled"); }
     end_recording_feedback(app, state);
-    state.recorder.cancel();
-    *state.recording_start.lock().unwrap() = None;
-    *state.session.lock().unwrap() = None;
+    let duration = state.recording_start.lock().unwrap().take().map_or(Duration::ZERO, |started| started.elapsed());
+    let session = state.session.lock().unwrap().take();
+    match session {
+        Some(mut session) if duration >= MIN_KEPT_CANCEL => {
+            // Cancelled audio goes nowhere: not even the end of a live turn.
+            session.live = None;
+            match state.recorder.stop_recording() {
+                Ok(recording) => {
+                    // Taken under the mode lock, so an update can't restart the app before the audio is saved.
+                    let activity = app.state::<updater::UpdateState>().activity();
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        keep_cancelled(&app, recording, duration.as_millis() as i64, session).await;
+                        drop(activity);
+                    });
+                }
+                Err(e) => eprintln!("Cancelled recording not kept: {e}"),
+            }
+        }
+        _ => state.recorder.cancel(),
+    }
     output::restore(&state.db.app_dir);
+}
+
+/// A wrong click or Esc must not lose what was said: the audio stays in History with Retry.
+async fn keep_cancelled(app: &AppHandle, recording: Recording, duration_ms: i64, mut session: Session) {
+    match finish_recording(recording).await {
+        Ok((wav, true)) => {
+            session.resolve_context().await;
+            save_cancelled(app, &session, duration_ms, &wav);
+        }
+        Ok((_, false)) => {}
+        Err(e) => report_error(app, e),
+    }
+}
+
+/// Adds a recording cancelled before it was transcribed to History.
+pub fn save_cancelled(app: &AppHandle, session: &Session, duration_ms: i64, wav: &[u8]) {
+    if let Err(e) = store_cancelled(&app.state::<AppState>().db, session, duration_ms, wav) {
+        report_error(app, e);
+    }
+    history_updated(app);
+}
+
+fn store_cancelled(db: &Database, session: &Session, duration_ms: i64, wav: &[u8]) -> Result<(), String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let filename = format!("{id}.wav");
+    fs::write(db.app_dir.join("audio").join(&filename), wav).map_err(|e| format!("Couldn't save the recording: {e}"))?;
+    cancel_history(db, &HistoryEntry {
+        kind: if session.purpose == Purpose::Command { "command" } else { "dictation" }.into(),
+        created_at: session.recorded_at.clone(),
+        duration_ms,
+        audio_filename: Some(filename),
+        app_name: session.context.as_ref().map(|c| c.name.clone()),
+        app_bundle_id: session.context.as_ref().map(|c| c.bundle_id.clone()),
+        website: history_website(session.context.as_ref()),
+        ..HistoryEntry::new(id)
+    })
+    .map_err(|e| format!("Couldn't save to history: {e}"))
 }
 
 /// Command hotkeys drive the same state machine as dictation; the purpose decides what a
@@ -1144,6 +1209,7 @@ fn split_event(event: HotkeyEvent) -> Option<(HotkeyEvent, Purpose)> {
         CommandHoldPressed => (HoldPressed, Purpose::Command),
         CommandHoldReleased => (HoldReleased, Purpose::Command),
         CommandHoldAborted => (HoldAborted, Purpose::Command),
+        CommandHoldTapped => (HoldTapped, Purpose::Command),
         CommandTogglePressed => (TogglePressed, Purpose::Command),
         CommandEnter | CommandEscape | CommandCopy => return None,
         other => (other, Purpose::Dictation),
@@ -1180,6 +1246,13 @@ fn handle_event(app: &AppHandle, event: HotkeyEvent, at: Instant) {
     let held = started.map_or(Duration::ZERO, |t| at.saturating_duration_since(t));
     let not_started = state.pending_start.lock().unwrap().take().is_some();
     let (next, effect) = transition(*mode, event, held, not_started);
+    // Let go just before the delayed start: the microphone already has the speech, so start now.
+    if effect == Effect::Stop && not_started {
+        if let Err(e) = begin_capture(app, &state, started.unwrap_or(at), purpose, *mode) {
+            fail_start(app, &state, &mut mode, &e);
+            return;
+        }
+    }
     match effect {
         Effect::None => {
             // An ignored event keeps the original delayed start armed.
@@ -1194,9 +1267,11 @@ fn handle_event(app: &AppHandle, event: HotkeyEvent, at: Instant) {
             let token = state.start_token.fetch_add(1, Ordering::SeqCst) + 1;
             *state.pending_start.lock().unwrap() = Some(token);
             *state.recording_start.lock().unwrap() = Some(at);
+            let pair = (purpose == Purpose::Command) as usize;
+            let tap_adds_modifiers = app.state::<HotkeyEngine>().tap_adds_modifiers(pair);
             let delay = {
                 let c = state.config.lock().unwrap();
-                hold_start_delay(if purpose == Purpose::Command { &c.commands_hold } else { &c.hotkey_hold })
+                hold_start_delay(if purpose == Purpose::Command { &c.commands_hold } else { &c.hotkey_hold }, tap_adds_modifiers)
             };
             // Open the microphone while the modifier shortcut is being confirmed. These
             // samples stay local until begin_capture attaches the transcription providers.
@@ -1211,10 +1286,31 @@ fn handle_event(app: &AppHandle, event: HotkeyEvent, at: Instant) {
             }
             let app = app.clone();
             std::thread::spawn(move || {
-                std::thread::sleep(delay.saturating_sub(at.elapsed()));
                 let state = app.state::<AppState>();
+                let engine = app.state::<HotkeyEngine>();
+                std::thread::sleep(delay.saturating_sub(at.elapsed()));
+                // With ⇧ of ⌃⌥⇧ involved, only the length tells a hands-free tap from a hold. The
+                // microphone is already recording; the grace for other keys and clicks is over,
+                // unless a focus change has to cancel: nothing watches the focus before the start.
+                if engine.tap_pending(pair) {
+                    let mode = state.mode.lock().unwrap();
+                    if *state.pending_start.lock().unwrap() != Some(token) || *mode == Mode::Idle {
+                        return;
+                    }
+                    let keep = !state.config.lock().unwrap().cancel_on_focus_change;
+                    engine.set_dictation_active(purpose == Purpose::Dictation && keep);
+                    drop(mode);
+                    while engine.tap_pending(pair) && at.elapsed() < MAX_TAP {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
                 let mut mode = state.mode.lock().unwrap();
                 if *state.pending_start.lock().unwrap() != Some(token) || *mode == Mode::Idle {
+                    return;
+                }
+                // Already let go: that event is waiting for the mode lock and decides, so a
+                // hands-free tap isn't started as a hold first.
+                if !engine.hold_active(pair) {
                     return;
                 }
                 *state.pending_start.lock().unwrap() = None;
@@ -1232,7 +1328,7 @@ fn handle_event(app: &AppHandle, event: HotkeyEvent, at: Instant) {
             }
         }
         // An ordinary shortcut or short tap discards its unconfirmed local capture.
-        Effect::Stop | Effect::Cancel if not_started => {
+        Effect::Cancel if not_started => {
             state.recorder.cancel();
             *state.recording_start.lock().unwrap() = None;
             end_recording_feedback(app, &state);
@@ -2599,9 +2695,10 @@ mod tests {
 
     #[test]
     fn fn_hold_responds_promptly_without_speeding_up_editing_modifiers() {
-        assert_eq!(hold_start_delay("Fn"), Duration::from_millis(60));
+        assert_eq!(hold_start_delay("Fn", false), Duration::from_millis(60));
+        assert_eq!(hold_start_delay("Fn", true), Duration::from_millis(150));
         for binding in ["AltRight", "ControlLeft", "ShiftLeft", "MetaRight", "Fn+AltRight", "ControlLeft+AltLeft"] {
-            assert_eq!(hold_start_delay(binding), Duration::from_millis(150));
+            assert_eq!(hold_start_delay(binding, false), Duration::from_millis(150));
         }
         // Releasing or completing another shortcut during the grace period still cancels.
         for event in [HoldReleased, HoldAborted, Cancel] {
@@ -2655,7 +2752,7 @@ mod tests {
     #[test]
     fn hands_free() {
         assert_eq!(transition(Mode::Idle, TogglePressed, Duration::ZERO, false), (Mode::HandsFree, Effect::Start));
-        // Hold → hands-free keeps recording; the later hold release is ignored.
+        // fn+Space: hands-free keeps the recording and ignores the later hold release.
         assert_eq!(transition(Mode::Hold, TogglePressed, SHORT, false), (Mode::HandsFree, Effect::None));
         assert_eq!(transition(Mode::HandsFree, HoldReleased, LONG, false), (Mode::HandsFree, Effect::None));
         assert_eq!(transition(Mode::HandsFree, TogglePressed, LONG, false), (Mode::Idle, Effect::Stop));
@@ -2673,10 +2770,25 @@ mod tests {
             assert_eq!(transition(Mode::Hold, event, SHORT, true), (Mode::Idle, Effect::Cancel));
         }
         assert_eq!(transition(Mode::Hold, HoldPressed, SHORT, true), (Mode::Hold, Effect::None));
-        // Ctrl+Alt+Shift aborts the pending hold before its modifier-toggle release.
-        let (mode, effect) = transition(Mode::Hold, HoldAborted, SHORT, true);
-        assert_eq!((mode, effect), (Mode::Idle, Effect::Cancel));
-        assert_eq!(transition(mode, TogglePressed, SHORT, false), (Mode::HandsFree, Effect::Start));
+    }
+
+    #[test]
+    fn a_hold_never_turns_hands_free() {
+        // Past MAX_TAP the shortcut that contains the hold is ignored, and letting go stops.
+        for held in [MAX_TAP, LONG] {
+            assert_eq!(transition(Mode::Hold, TogglePressed, held, false), (Mode::Hold, Effect::None));
+            assert_eq!(transition(Mode::Hold, HoldReleased, held, false), (Mode::Idle, Effect::Stop));
+            assert_eq!(transition(Mode::Hold, HoldTapped, held, false), (Mode::Idle, Effect::Stop));
+        }
+        // ⌃⌥⇧ tapped quickly starts hands-free. Once the hold is recording it stays a hold, even then.
+        assert_eq!(transition(Mode::Hold, HoldTapped, SHORT, true), (Mode::HandsFree, Effect::Start));
+        assert_eq!(transition(Mode::Hold, HoldTapped, SHORT, false), (Mode::Idle, Effect::Cancel));
+        assert_eq!(transition(Mode::Hold, HoldTapped, MIN_HOLD, false), (Mode::Idle, Effect::Stop));
+        // Let go right at the limit, before the delayed start ran: still a dictation, not discarded.
+        assert_eq!(transition(Mode::Hold, HoldTapped, MAX_TAP, true), (Mode::Idle, Effect::Stop));
+        assert_eq!(transition(Mode::HandsFreeHoldDown, HoldTapped, SHORT, false), (Mode::Idle, Effect::Stop));
+        // The recording ended while the keys were down (microphone gone, focus changed): letting go starts nothing.
+        assert_eq!(transition(Mode::Idle, HoldTapped, Duration::ZERO, false), (Mode::Idle, Effect::None));
     }
 
     #[test]
@@ -2694,7 +2806,7 @@ mod tests {
 
     #[test]
     fn idle_ignores_everything_but_start() {
-        for ev in [HoldReleased, HoldAborted, Cancel, Submit] {
+        for ev in [HoldReleased, HoldAborted, HoldTapped, Cancel, Submit] {
             assert_eq!(transition(Mode::Idle, ev, LONG, false), (Mode::Idle, Effect::None));
         }
     }
@@ -2809,6 +2921,30 @@ mod tests {
         db.update_history(&previous).unwrap();
         cancel_history(&db, &initial).unwrap();
         assert_eq!(db.get_history_entry("cancel").unwrap().text, previous.text);
+        drop(db);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_cancelled_recording_keeps_its_audio_with_retry() {
+        let dir = std::env::temp_dir().join(format!("openglaido-cancel-{}", uuid::Uuid::new_v4()));
+        let db = Database::new(dir.clone()).unwrap();
+        for (purpose, kind) in [(Purpose::Dictation, "dictation"), (Purpose::Command, "command")] {
+            let session = Session {
+                purpose, context: Some(AppContext { bundle_id: "com.apple.Notes".into(), name: "Notes".into(), url: None }), selection: None,
+                chime: false, config: TranscriptionConfig::default(), live: None, context_task: None, delivery: None, processing: None, focus: None,
+                recorded_at: chrono::Utc::now().to_rfc3339(),
+                workflow: None,
+            };
+            store_cancelled(&db, &session, 49_760, b"saved audio").unwrap();
+            let row = db.get_history(10).unwrap().into_iter().find(|row| row.kind == kind).unwrap();
+            assert_eq!((row.status.as_str(), row.error.as_deref()), ("failed", Some(processing::CANCELLED)));
+            assert_eq!((row.duration_ms, row.app_name.as_deref(), &row.created_at), (49_760, Some("Notes"), &session.recorded_at));
+            assert!(row.text.is_empty() && row.raw_text.is_empty());
+            assert_eq!(fs::read(dir.join("audio").join(row.audio_filename.unwrap())).unwrap(), b"saved audio");
+            assert!(db.begin_retry(&row.id).is_ok());
+        }
+        assert_eq!(db.history_stats().unwrap().duration_ms, 0, "cancelled recordings don't count as dictated");
         drop(db);
         fs::remove_dir_all(dir).unwrap();
     }

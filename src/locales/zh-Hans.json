@@ -369,6 +369,7 @@
  "Transcribing…": "正在转写…",
  "Transcription": "转写",
  "Transcription failed. Your audio is safe.": "转写失败。你的音频已安全保存。",
+ "Cancelled. Your audio is safe.": "已取消。你的音频已安全保存。",
  "Transcription failed: check the API key in Settings › Model": "转写失败：请检查“设置 › 模型”中的 API 密钥",
  "Transcription failed: check the endpoint URL in Settings › Model": "转写失败：请检查“设置 › 模型”中的端点 URL",
  "Transcription failed: couldn't reach the speech-to-text endpoint": "转写失败：无法连接语音转文字端点",

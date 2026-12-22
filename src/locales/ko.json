@@ -369,6 +369,7 @@
  "Transcribing…": "변환 중…",
  "Transcription": "음성 인식",
  "Transcription failed. Your audio is safe.": "변환에 실패했습니다. 오디오는 안전하게 보관되어 있습니다.",
+ "Cancelled. Your audio is safe.": "취소되었습니다. 오디오는 안전하게 보관되어 있습니다.",
  "Transcription failed: check the API key in Settings › Model": "변환 실패: 설정 › 모델에서 API 키를 확인하세요",
  "Transcription failed: check the endpoint URL in Settings › Model": "변환 실패: 설정 › 모델에서 엔드포인트 URL을 확인하세요",
  "Transcription failed: couldn't reach the speech-to-text endpoint": "변환 실패: 음성 텍스트 변환 엔드포인트에 연결할 수 없습니다",

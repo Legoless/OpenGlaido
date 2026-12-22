@@ -14,6 +14,7 @@ import {
   SquarePlus,
   Sun,
 } from "lucide-react";
+import { failureNotice } from "./home";
 import { t } from "./i18n";
 import type { HistoryItem, IconType, Page, PaletteAction, TranscriptionConfig } from "./types";
 import { BookSpine, CommandsIcon, DIALOG_STYLE, DialogLayer, HouseDoor, IS_MAC, Keycaps, SnippetIcon, isPlainEnter, useEscape, useModalDialog } from "./ui";
@@ -115,7 +116,7 @@ export function CommandPalette({ open, onClose, onNavigate, onAction, config }: 
     const history: Item[] = results.map((r) => ({
       key: `h-${r.id}`,
       group: t("Transcriptions"),
-      label: (r.kind === "command" ? r.text : r.text) || t("Transcription failed. Your audio is safe."),
+      label: r.text || failureNotice(r),
       sub: new Date(r.created_at).toLocaleString(),
       icon: r.kind === "command" ? MessageSquareText : FileText,
       run: () => onAction({ type: "open_history", id: r.id }),

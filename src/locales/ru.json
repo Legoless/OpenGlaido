@@ -369,6 +369,7 @@
  "Transcribing…": "Распознаю…",
  "Transcription": "Распознавание речи",
  "Transcription failed. Your audio is safe.": "Не удалось распознать речь. Аудиозапись сохранена.",
+ "Cancelled. Your audio is safe.": "Отменено. Аудиозапись сохранена.",
  "Transcription failed: check the API key in Settings › Model": "Не удалось распознать речь: проверьте ключ API в Настройки › Модель",
  "Transcription failed: check the endpoint URL in Settings › Model": "Не удалось распознать речь: проверьте URL эндпоинта в Настройки › Модель",
  "Transcription failed: couldn't reach the speech-to-text endpoint": "Не удалось распознать речь: эндпоинт распознавания речи недоступен",

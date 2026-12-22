@@ -369,6 +369,7 @@
  "Transcribing…": "Transcriberen…",
  "Transcription": "Transcriptie",
  "Transcription failed. Your audio is safe.": "Transcriptie mislukt. Je audio is veilig.",
+ "Cancelled. Your audio is safe.": "Geannuleerd. Je audio is veilig.",
  "Transcription failed: check the API key in Settings › Model": "Transcriptie mislukt: controleer de API-sleutel in Instellingen › Model",
  "Transcription failed: check the endpoint URL in Settings › Model": "Transcriptie mislukt: controleer de eindpunt-URL in Instellingen › Model",
  "Transcription failed: couldn't reach the speech-to-text endpoint": "Transcriptie mislukt: kan het spraak-naar-teksteindpunt niet bereiken",

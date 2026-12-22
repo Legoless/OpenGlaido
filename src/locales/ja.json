@@ -369,6 +369,7 @@
  "Transcribing…": "文字起こし中…",
  "Transcription": "文字起こし",
  "Transcription failed. Your audio is safe.": "文字起こしに失敗しました。音声は保存されています。",
+ "Cancelled. Your audio is safe.": "キャンセルしました。音声は保存されています。",
  "Transcription failed: check the API key in Settings › Model": "文字起こしに失敗しました：設定 › モデルでAPIキーを確認してください",
  "Transcription failed: check the endpoint URL in Settings › Model": "文字起こしに失敗しました：設定 › モデルでエンドポイントURLを確認してください",
  "Transcription failed: couldn't reach the speech-to-text endpoint": "文字起こしに失敗しました：音声テキスト変換のエンドポイントに接続できませんでした",

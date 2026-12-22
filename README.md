@@ -43,6 +43,8 @@ Home's **Finish setting up OpenGlaido** card shows what's left.
 | **Commands** (beta, hold) | Right Option | Left Ctrl+Left Alt | Ctrl+Super+A |
 | **Commands** (beta, hands-free) | Right Option+Space | Left Ctrl+Left Alt+Shift | Ctrl+Shift+Super+A |
 
+A recording keeps the mode it starts in. For hands-free, press the whole shortcut together and, if it has only modifier keys (like Ctrl+Win+Shift), let go within half a second. Once a hold is recording, letting go always stops it.
+
 Change shortcuts, or turn on **Enter to stop and paste**, in **Settings › Hotkeys**.
 
 ## What happens when you dictate
@@ -55,7 +57,7 @@ When you stop recording, your words are cleaned up and pasted into the text fiel
 - On a Mac, its **×** cancels a hands-free recording or one that's still processing.
 - Switching windows doesn't stop dictation: the text goes into whichever field you're in when it's ready. To cancel instead when you switch while recording, turn on **Cancel when focus changes** (Mac and Windows).
 - OpenGlaido pastes through your clipboard, then puts back text you had copied (not images or files). Turn on **Copy to clipboard** to keep your dictation there instead.
-- Dictations are saved in History, so you can retry one if something fails. Recordings with no speech are dropped.
+- Dictations are saved in History, so you can retry one if something fails or you cancel it by mistake. Recordings with no speech, and ones you cancel within a second, are dropped.
 
 ## Choose a model
 

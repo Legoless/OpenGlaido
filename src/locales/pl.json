@@ -369,6 +369,7 @@
  "Transcribing…": "Transkrypcja…",
  "Transcription": "Transkrypcja",
  "Transcription failed. Your audio is safe.": "Transkrypcja nie powiodła się. Nagranie jest bezpieczne.",
+ "Cancelled. Your audio is safe.": "Anulowano. Nagranie jest bezpieczne.",
  "Transcription failed: check the API key in Settings › Model": "Transkrypcja nie powiodła się: sprawdź klucz API w Ustawienia › Model",
  "Transcription failed: check the endpoint URL in Settings › Model": "Transkrypcja nie powiodła się: sprawdź URL punktu końcowego w Ustawienia › Model",
  "Transcription failed: couldn't reach the speech-to-text endpoint": "Transkrypcja nie powiodła się: brak połączenia z punktem końcowym rozpoznawania mowy",

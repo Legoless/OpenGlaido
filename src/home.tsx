@@ -54,9 +54,16 @@ export function AppIcon({ item, size = 36 }: { item: HistoryItem; size?: number 
   );
 }
 
+/** Cancelling keeps the audio too, but nothing failed. "Cancelled" is CANCELLED in processing.rs. */
+const wasCancelled = (item: HistoryItem) => item.error === "Cancelled";
+
+export function failureNotice(item: HistoryItem): string {
+  return wasCancelled(item) ? t("Cancelled. Your audio is safe.") : t("Transcription failed. Your audio is safe.");
+}
+
 /** Row title: the dictated text, the command instruction, or the failure notice. */
 export function itemTitle(item: HistoryItem): string {
-  if (item.status === "failed" && !item.text) return t("Transcription failed. Your audio is safe.");
+  if (item.status === "failed" && !item.text) return failureNotice(item);
   return item.text;
 }
 
@@ -68,13 +75,14 @@ function plainPreview(markdown: string): string {
 /** Row subtitle: target app (and what the row is). */
 export function itemSubtitle(item: HistoryItem): string {
   const app = item.app_name || t("Unknown app");
+  // Without text, the title already says that it was cancelled.
+  const failed = item.status === "failed" && !!(item.text || !wasCancelled(item));
   if (item.kind === "command") {
     if (item.status === "running") return t("Command · working…");
-    if (item.status === "failed") return t("Command failed · {app}", { app });
+    if (failed) return t("Command failed · {app}", { app });
     return item.answer ? plainPreview(item.answer) : t("Command · {app}", { app });
   }
-  if (item.status === "failed") return item.error ? t(item.error) : app;
-  return app;
+  return failed && item.error ? t(item.error) : app;
 }
 
 // ------------------------------------------------------------------
@@ -256,8 +264,8 @@ function RecordPlayer({
           {item.status === "failed" && (
             <div className="flex items-center justify-between gap-3 rounded-[4px] bg-transparent-secondary px-3 py-2.5">
               <div className="min-w-0">
-                <p className="gs-text-body-md-medium text-text-default">{t("Transcription failed. Your audio is safe.")}</p>
-                {item.error && <p className="gs-text-body-sm-regular text-text-subdued">{t(item.error)}</p>}
+                <p className="gs-text-body-md-medium text-text-default">{failureNotice(item)}</p>
+                {item.error && !wasCancelled(item) && <p className="gs-text-body-sm-regular text-text-subdued">{t(item.error)}</p>}
               </div>
               {item.audio_filename && !isCommand && (
                 <OutlineButton disabled={retranscribing} onClick={() => onRetranscribe(item.id)}>{retranscribing ? t("Retrying…") : t("Retry")}</OutlineButton>

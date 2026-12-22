@@ -411,19 +411,7 @@ pub async fn run_recorded(app: AppHandle, recording: Recording, duration_ms: i64
         Ok(admitted) => admitted,
         Err(_) => {
             // Cancellation while preparing an older recording must not replace the current command.
-            let id = uuid::Uuid::new_v4().to_string();
-            let filename = format!("{id}.wav");
-            let state = app.state::<AppState>();
-            let saved = std::fs::write(state.db.app_dir.join("audio").join(&filename), &wav).is_ok();
-            let row = HistoryEntry {
-                kind: "command".into(), status: "failed".into(), error: Some(CANCELLED.into()),
-                duration_ms, created_at: session.recorded_at.clone(), audio_filename: saved.then_some(filename),
-                app_name: session.context.as_ref().map(|c| c.name.clone()),
-                app_bundle_id: session.context.as_ref().map(|c| c.bundle_id.clone()),
-                website: crate::history_website(session.context.as_ref()), ..HistoryEntry::new(id)
-            };
-            let _ = state.db.insert_history(&row);
-            history_updated(&app);
+            crate::save_cancelled(&app, &session, duration_ms, &wav);
             return;
         }
     };

@@ -1,5 +1,9 @@
 {
-  "unreleased": [],
+  "unreleased": [
+    "Keep every recording in the mode it starts in: letting go of the hold-to-talk keys always stops, even if Shift was touched, and shortcuts you type for other apps no longer stop a hands-free dictation.",
+    "Keep cancelled dictations in History with Retry, so a wrong click or Esc no longer loses what you said.",
+    "Stop hands-free dictation without starting a new recording."
+  ],
   "releases": [
     {
       "version": "2.2.0",

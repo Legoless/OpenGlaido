@@ -369,6 +369,7 @@
  "Transcribing…": "Μεταγραφή…",
  "Transcription": "Μεταγραφή",
  "Transcription failed. Your audio is safe.": "Η μεταγραφή απέτυχε. Ο ήχος σας είναι ασφαλής.",
+ "Cancelled. Your audio is safe.": "Ακυρώθηκε. Ο ήχος σας είναι ασφαλής.",
  "Transcription failed: check the API key in Settings › Model": "Η μεταγραφή απέτυχε: ελέγξτε το κλειδί API στις Ρυθμίσεις › Μοντέλο",
  "Transcription failed: check the endpoint URL in Settings › Model": "Η μεταγραφή απέτυχε: ελέγξτε το URL του τελικού σημείου στις Ρυθμίσεις › Μοντέλο",
  "Transcription failed: couldn't reach the speech-to-text endpoint": "Η μεταγραφή απέτυχε: δεν ήταν δυνατή η σύνδεση με το τελικό σημείο ομιλίας σε κείμενο",

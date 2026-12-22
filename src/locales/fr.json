@@ -369,6 +369,7 @@
  "Transcribing…": "Transcription…",
  "Transcription": "Transcription",
  "Transcription failed. Your audio is safe.": "Échec de la transcription. Votre audio est conservé.",
+ "Cancelled. Your audio is safe.": "Annulé. Votre audio est conservé.",
  "Transcription failed: check the API key in Settings › Model": "Échec de la transcription : vérifiez la clé API dans Réglages › Modèle",
  "Transcription failed: check the endpoint URL in Settings › Model": "Échec de la transcription : vérifiez l'URL du point de terminaison dans Réglages › Modèle",
  "Transcription failed: couldn't reach the speech-to-text endpoint": "Échec de la transcription : impossible de joindre le point de terminaison de reconnaissance vocale",

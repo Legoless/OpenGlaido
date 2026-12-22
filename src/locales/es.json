@@ -369,6 +369,7 @@
  "Transcribing…": "Transcribiendo…",
  "Transcription": "Transcripción",
  "Transcription failed. Your audio is safe.": "Error en la transcripción. Tu audio está a salvo.",
+ "Cancelled. Your audio is safe.": "Cancelado. Tu audio está a salvo.",
  "Transcription failed: check the API key in Settings › Model": "Error en la transcripción: revisa la clave de API en Ajustes › Modelo",
  "Transcription failed: check the endpoint URL in Settings › Model": "Error en la transcripción: revisa la URL del endpoint en Ajustes › Modelo",
  "Transcription failed: couldn't reach the speech-to-text endpoint": "Error en la transcripción: no se ha podido conectar con el endpoint de voz a texto",

@@ -369,6 +369,7 @@
  "Transcribing…": "Transcriu…",
  "Transcription": "Transcriere",
  "Transcription failed. Your audio is safe.": "Transcrierea a eșuat. Înregistrarea ta este în siguranță.",
+ "Cancelled. Your audio is safe.": "Anulat. Înregistrarea ta este în siguranță.",
  "Transcription failed: check the API key in Settings › Model": "Transcrierea a eșuat: verifică cheia API în Configurări › Model",
  "Transcription failed: check the endpoint URL in Settings › Model": "Transcrierea a eșuat: verifică URL-ul endpointului în Configurări › Model",
  "Transcription failed: couldn't reach the speech-to-text endpoint": "Transcrierea a eșuat: endpointul de conversie vorbire în text nu a putut fi contactat",

@@ -369,6 +369,7 @@
  "Transcribing…": "Transkribujem…",
  "Transcription": "Transkripcija",
  "Transcription failed. Your audio is safe.": "Transkripcija nije uspela. Vaš snimak je sačuvan.",
+ "Cancelled. Your audio is safe.": "Otkazano. Vaš snimak je sačuvan.",
  "Transcription failed: check the API key in Settings › Model": "Transkripcija nije uspela: proverite API ključ u Podešavanja › Model",
  "Transcription failed: check the endpoint URL in Settings › Model": "Transkripcija nije uspela: proverite URL krajnje tačke u Podešavanja › Model",
  "Transcription failed: couldn't reach the speech-to-text endpoint": "Transkripcija nije uspela: krajnja tačka za govor u tekst nije dostupna",

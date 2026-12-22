@@ -13,6 +13,9 @@ pub enum HotkeyEvent {
     HoldReleased,
     /// Another key/modifier joined the hold chord (and it is not the toggle chord): cancel.
     HoldAborted,
+    /// Released after a modifier-only hands-free chord that contains the hold (⌃⌥⇧ over ⌃⌥) was
+    /// complete: hands-free if the recording hasn't started yet, else like `HoldReleased`.
+    HoldTapped,
     /// Hands-free binding pressed (once per press, never on autorepeat).
     TogglePressed,
     /// Esc pressed while armed via `set_recording(true)`.
@@ -29,6 +32,8 @@ pub enum HotkeyEvent {
     CommandHoldReleased,
     /// Another key/modifier joined the commands hold chord: cancel.
     CommandHoldAborted,
+    /// `HoldTapped` of the commands pair.
+    CommandHoldTapped,
     /// Commands hands-free binding pressed.
     CommandTogglePressed,
     /// Enter while armed via `set_command_keys(open = true, ..)`.
@@ -251,7 +256,8 @@ pub struct Pair {
     pub toggle: Option<Binding>,
     /// The hold "pressed" event was emitted and "released"/"aborted" not yet.
     hold_active: bool,
-    /// Modifier-only toggle: exactly its modifiers are held and nothing else was touched.
+    /// Modifier-only toggle: exactly its modifiers were held and nothing else was touched. Over a
+    /// hold it contains (⌃⌥⇧ over ⌃⌥), it waits for that hold to end.
     tap_armed: bool,
     /// Another key/modifier joined since the first modifier went down: no tap this time.
     tap_spoiled: bool,
@@ -268,12 +274,28 @@ impl Pair {
         self.hold_active = false;
         self.tap_armed = false;
     }
+
+    /// The hold may still turn out to be a tap of the hands-free chord that contains it.
+    pub fn tap_pending(&self) -> bool {
+        self.hold_active && self.tap_armed
+    }
+
+    pub fn hold_active(&self) -> bool {
+        self.hold_active
+    }
+
+    /// The hands-free chord is the hold plus other modifiers (⌃⌥⇧ over ⌃⌥, fn+⌃ over fn).
+    pub fn tap_adds_modifiers(&self) -> bool {
+        self.hold.as_ref().zip(self.toggle.as_ref()).is_some_and(|(hold, toggle)| {
+            toggle.key.is_none() && (hold.exact | hold.any) & !(toggle.exact | toggle.any) == 0
+        })
+    }
 }
 
-/// Events of pair 0 (dictation) and pair 1 (commands): hold pressed/released/aborted, toggle.
-const PAIR_EVENTS: [[HotkeyEvent; 4]; 2] = [
-    [HoldPressed, HoldReleased, HoldAborted, TogglePressed],
-    [CommandHoldPressed, CommandHoldReleased, CommandHoldAborted, CommandTogglePressed],
+/// Events of pair 0 (dictation) and pair 1 (commands): hold pressed/released/aborted, toggle, hold tapped.
+const PAIR_EVENTS: [[HotkeyEvent; 5]; 2] = [
+    [HoldPressed, HoldReleased, HoldAborted, TogglePressed, HoldTapped],
+    [CommandHoldPressed, CommandHoldReleased, CommandHoldAborted, CommandTogglePressed, CommandHoldTapped],
 ];
 
 #[derive(Default)]
@@ -284,6 +306,8 @@ pub struct State {
     pub recording: bool,
     /// Dictation has passed the accidental-shortcut guard; unrelated input can move focus.
     pub dictation_active: bool,
+    /// The recording is hands-free: its hold keys only stop it when pressed alone, not in a typed ⌃⌥K.
+    pub hands_free: bool,
     /// Screen rect (x, y, width, height in points) of the dictation bar's cancel "x" while a
     /// hands-free recording shows it. A left click there → Cancel, and the click is swallowed.
     pub cancel_area: Option<[f64; 4]>,
@@ -360,18 +384,22 @@ impl State {
         for (pair, events) in self.pairs.iter_mut().zip(PAIR_EVENTS) {
             if pair.hold_active {
                 pair.hold_active = false;
+                pair.tap_spoiled = true;
+                pair.tap_armed = false;
                 out.push(Output::Event(events[2]));
             }
         }
         out
     }
 
-    /// Modifiers that belong to an active hold (allowed alongside Esc, e.g. Fn-hold + Esc).
+    /// Modifiers that belong to an active hold (allowed alongside Esc, e.g. Fn-hold + Esc), with
+    /// the ones that may join it for a hands-free tap (⇧ of ⌃⌥⇧).
     fn hold_mods(&self) -> u16 {
         self.pairs
             .iter()
             .filter(|p| p.hold_active)
-            .filter_map(|p| p.hold.as_ref())
+            .flat_map(|p| [p.hold.as_ref(), p.toggle.as_ref().filter(|_| p.tap_adds_modifiers())])
+            .flatten()
             .fold(0, |m, b| m | b.exact | b.any)
     }
 
@@ -382,7 +410,7 @@ impl State {
             pair.tap_spoiled = true;
             pair.tap_armed = false;
             let aborts = pair.hold.as_ref().is_some_and(|h| h.key.is_none() && !(click && h.exact | h.any == FN));
-            let preserve_dictation = i == 0 && self.dictation_active && except.is_none();
+            let preserve_dictation = i == 0 && self.dictation_active && except.is_none() && (click || !self.hands_free);
             if Some(i) != except && pair.hold_active && aborts && !preserve_dictation {
                 pair.hold_active = false;
                 out.push(Output::Event(events[2]));
@@ -434,36 +462,37 @@ impl State {
         let (mods, keys_idle) = (self.mods, self.keys_down.is_empty());
         let command_modifier_chord = [&self.pairs[1].hold, &self.pairs[1].toggle]
             .into_iter().flatten().any(|b| b.key.is_none() && b.matches(mods));
-        for (i, (pair, [pressed, released, aborted, toggled])) in self.pairs.iter_mut().zip(PAIR_EVENTS).enumerate() {
-            if let Some(hold) = pair.hold.as_ref().filter(|h| h.key.is_none()) {
-                let held = if i == 0 && self.dictation_active && pair.hold_active && !command_modifier_chord {
-                    mods & (hold.exact | hold.any)
-                } else {
-                    mods
-                };
-                if pair.hold_active && !hold.matches(held) {
-                    pair.hold_active = false;
-                    out.push(Output::Event(if down { aborted } else { released }));
-                } else if !pair.hold_active && down && keys_idle && hold.matches(mods) {
-                    pair.hold_active = true;
-                    out.push(Output::Event(pressed));
-                }
+        for (i, (pair, [pressed, released, aborted, toggled, tapped])) in self.pairs.iter_mut().zip(PAIR_EVENTS).enumerate() {
+            let hold = pair.hold.as_ref().filter(|h| h.key.is_none());
+            let toggle = pair.toggle.as_ref().filter(|t| t.key.is_none());
+            // The hold lasts as long as its own keys: a confirmed dictation whatever joins it, any
+            // hold while only modifiers of the hands-free tap that contains it do (⇧ of ⌃⌥⇧).
+            let joined = i == 0 && self.dictation_active && pair.hold_active
+                || toggle.is_some_and(|t| mods & !(t.exact | t.any) == 0);
+            let own = hold.map_or(0, |h| h.exact | h.any);
+            let held = if joined && !(i == 0 && command_modifier_chord) { mods & own } else { mods };
+            let holding = hold.is_some_and(|h| h.matches(held));
+            let tap = !down && pair.tap_armed && !(pair.hold_active && holding);
+            if tap {
+                pair.tap_armed = false;
             }
-            if let Some(toggle) = pair.toggle.as_ref().filter(|t| t.key.is_none()) {
-                if down {
-                    if before == 0 {
-                        pair.tap_spoiled = !keys_idle;
-                    }
-                    if mods & !(toggle.exact | toggle.any) != 0 {
-                        pair.tap_spoiled = true;
-                    }
-                    pair.tap_armed = !pair.tap_spoiled && toggle.matches(mods);
-                } else {
-                    if pair.tap_armed {
-                        out.push(Output::Event(toggled));
-                    }
-                    pair.tap_armed = false;
+            if hold.is_some() && pair.hold_active && !holding {
+                pair.hold_active = false;
+                out.push(Output::Event(if down { aborted } else if tap { tapped } else { released }));
+            } else if tap {
+                out.push(Output::Event(toggled));
+            } else if !pair.hold_active && down && keys_idle && holding && bit & own != 0 {
+                pair.hold_active = true;
+                out.push(Output::Event(pressed));
+            }
+            if let Some(toggle) = toggle.filter(|_| down) {
+                if before == 0 {
+                    pair.tap_spoiled = !keys_idle;
                 }
+                if mods & !(toggle.exact | toggle.any) != 0 {
+                    pair.tap_spoiled = true;
+                }
+                pair.tap_armed = !pair.tap_spoiled && toggle.matches(mods);
             }
         }
     }
@@ -489,7 +518,7 @@ impl State {
         // ⌘C / Ctrl+C with nothing else held.
         let bare = |group: u16| mods != 0 && mods & !group == 0;
         // Esc/Enter only count with no other modifiers (⇧Enter, ⌥⌘Esc stay the app's), except
-        // those of an active hold (Fn-hold + Esc cancels).
+        // that Esc also counts with those of an active hold (Fn-hold + Esc cancels).
         let plain = mods & !self.hold_mods() == 0;
         let event = if let Some(i) = (0..2).find(|&i| hits(&self.pairs[i].toggle)) {
             // The other pair's modifier-only hold (a prefix of this chord) doesn't also fire.
@@ -503,7 +532,7 @@ impl State {
             self.pairs[0].hold_active = false;
             self.pairs[1].hold_active = false;
             Cancel
-        } else if code == "Enter" && self.submit && plain {
+        } else if code == "Enter" && self.submit && mods == 0 {
             Submit
         } else if code == "Escape" && self.command_esc && mods == 0 {
             CommandEscape
@@ -710,6 +739,28 @@ mod tests {
     }
 
     #[test]
+    fn typed_shortcuts_with_the_hold_keys_leave_hands_free_running() {
+        for (hold, toggle, keys) in [("ControlLeft+AltLeft", "ControlLeft+AltLeft+ShiftLeft", vec![CONTROL_LEFT, ALT_LEFT]), ("Fn", "Fn+Space", vec![FN])] {
+            let mut st = state(hold, toggle);
+            (st.dictation_active, st.hands_free) = (true, true);
+            let press = |on: bool| keys.iter().map(|&bit| Input::Modifier(bit, on)).collect::<Vec<_>>();
+            run(&mut st, press(true));
+            assert_eq!(run(&mut st, vec![kd("ArrowUp"), ku("ArrowUp")]), (vec![HoldAborted], false));
+            assert_eq!(run(&mut st, press(false)).0, vec![]);
+            // "Enter to stop" means Enter alone: ⌃⌥Enter goes to the other app.
+            st.submit = true;
+            run(&mut st, press(true));
+            assert_eq!(run(&mut st, vec![kd("Enter"), ku("Enter")]), (vec![HoldAborted], false));
+            assert_eq!(run(&mut st, press(false)).0, vec![]);
+            assert_eq!(run(&mut st, vec![kd("Enter"), ku("Enter")]).0, vec![Submit]);
+            // Pressed alone they still stop it, also while scrolling.
+            assert_eq!(run(&mut st, press(true)).0, vec![HoldPressed]);
+            assert_eq!(run(&mut st, vec![Input::Pointer]).0, vec![]);
+            assert_eq!(run(&mut st, press(false)).0, vec![HoldReleased]);
+        }
+    }
+
+    #[test]
     fn active_dictation_still_yields_to_matched_command_chords() {
         let mut st = state("Fn", "");
         st.set_command_bindings(None, parse("Fn+KeyK").unwrap());
@@ -773,13 +824,13 @@ mod tests {
         let mut st = state("Control+Meta", "Control+Shift+Meta");
         st.set_command_bindings(parse("ControlLeft+AltLeft").unwrap(), parse("ControlLeft+AltLeft+Shift").unwrap());
         assert_eq!(run(&mut st, vec![down(CONTROL_RIGHT), down(META_LEFT), up(META_LEFT), up(CONTROL_RIGHT)]).0, vec![HoldPressed, HoldReleased]);
-        // Shift joining ends the hold (its delayed start never happened); releasing taps hands-free.
+        // Shift joins the hold; letting go of a quick one goes hands-free.
         assert_eq!(
             run(&mut st, vec![down(CONTROL_LEFT), down(META_LEFT), down(SHIFT_LEFT), up(SHIFT_LEFT), up(META_LEFT), up(CONTROL_LEFT)]).0,
-            vec![HoldPressed, HoldAborted, TogglePressed]
+            vec![HoldPressed, HoldTapped]
         );
-        // Shift first: straight to the tap.
-        assert_eq!(run(&mut st, vec![down(SHIFT_RIGHT), down(CONTROL_LEFT), down(META_RIGHT), up(META_RIGHT), up(CONTROL_LEFT), up(SHIFT_RIGHT)]).0, vec![TogglePressed]);
+        // Shift first: the same.
+        assert_eq!(run(&mut st, vec![down(SHIFT_RIGHT), down(CONTROL_LEFT), down(META_RIGHT), up(META_RIGHT), up(CONTROL_LEFT), up(SHIFT_RIGHT)]).0, vec![HoldPressed, HoldTapped]);
         // Ctrl+Win+→ (switch desktops) is the system's: the hold aborts, the key goes through.
         assert_eq!(run(&mut st, vec![down(CONTROL_LEFT), down(META_LEFT), kd("ArrowRight")]), (vec![HoldPressed, HoldAborted], false));
         run(&mut st, vec![ku("ArrowRight"), up(META_LEFT), up(CONTROL_LEFT)]);
@@ -790,8 +841,74 @@ mod tests {
         assert_eq!(run(&mut st, vec![down(CONTROL_RIGHT), down(ALT_LEFT), up(ALT_LEFT), up(CONTROL_RIGHT)]).0, vec![]);
         assert_eq!(
             run(&mut st, vec![down(SHIFT_LEFT), down(CONTROL_LEFT), down(ALT_LEFT), up(ALT_LEFT), up(CONTROL_LEFT), up(SHIFT_LEFT)]).0,
-            vec![CommandTogglePressed]
+            vec![CommandHoldPressed, CommandHoldTapped]
         );
+    }
+
+    #[test]
+    fn a_hold_lasts_until_its_own_keys_are_let_go() {
+        let new = || state("ControlLeft+AltLeft", "ControlLeft+AltLeft+ShiftLeft");
+        // ⇧ brushed while ⌃⌥ go down, twice in the middle, or kept down the whole time.
+        for keys in [
+            || vec![down(CONTROL_LEFT), down(SHIFT_LEFT), down(ALT_LEFT), up(SHIFT_LEFT)],
+            || vec![down(CONTROL_LEFT), down(ALT_LEFT), down(SHIFT_LEFT), up(SHIFT_LEFT), down(SHIFT_LEFT), up(SHIFT_LEFT)],
+            || vec![down(SHIFT_LEFT), down(CONTROL_LEFT), down(ALT_LEFT)],
+        ] {
+            for confirmed in [false, true] {
+                let mut st = new();
+                assert_eq!(run(&mut st, keys()).0, vec![HoldPressed]);
+                assert!(st.pairs[0].tap_pending());
+                st.dictation_active = confirmed;
+                assert_eq!(run(&mut st, vec![up(CONTROL_LEFT), up(ALT_LEFT), up(SHIFT_LEFT)]).0, vec![HoldTapped]);
+            }
+        }
+        // Another key, click or modifier makes it no tap; before the hold is confirmed it also ends it.
+        for spoiler in [|| kd("KeyA"), || Input::Pointer, || down(META_LEFT)] {
+            let mut st = new();
+            assert_eq!(run(&mut st, vec![down(CONTROL_LEFT), down(ALT_LEFT), down(SHIFT_LEFT), spoiler()]).0, vec![HoldPressed, HoldAborted]);
+            assert_eq!(run(&mut st, vec![up(SHIFT_LEFT), up(ALT_LEFT), up(CONTROL_LEFT)]).0, vec![]);
+            let mut st = new();
+            run(&mut st, vec![down(CONTROL_LEFT), down(ALT_LEFT), down(SHIFT_LEFT)]);
+            st.dictation_active = true;
+            assert_eq!(run(&mut st, vec![spoiler()]).0, vec![]);
+            assert!(st.pairs[0].hold_active() && !st.pairs[0].tap_pending(), "surely a hold now: it can start");
+            assert_eq!(run(&mut st, vec![up(SHIFT_LEFT), up(ALT_LEFT), up(CONTROL_LEFT)]).0, vec![HoldReleased]);
+            assert!(!st.pairs[0].hold_active());
+        }
+        // Esc cancels, also with ⇧ still down.
+        for confirmed in [false, true] {
+            let mut st = new();
+            st.recording = true;
+            run(&mut st, vec![down(CONTROL_LEFT), down(ALT_LEFT), down(SHIFT_LEFT)]);
+            st.dictation_active = confirmed;
+            assert_eq!(run(&mut st, vec![kd("Escape")]), (vec![Cancel], true));
+            assert_eq!(run(&mut st, vec![ku("Escape"), up(SHIFT_LEFT), up(ALT_LEFT), up(CONTROL_LEFT)]).0, vec![]);
+        }
+        // New hotkeys or capture end the hold: letting go afterwards is no tap either.
+        let mut st = new();
+        run(&mut st, vec![down(CONTROL_LEFT), down(ALT_LEFT), down(SHIFT_LEFT)]);
+        assert_eq!(st.abort_active(), vec![Output::Event(HoldAborted)]);
+        assert_eq!(run(&mut st, vec![up(SHIFT_LEFT), up(ALT_LEFT), up(CONTROL_LEFT)]).0, vec![]);
+        // ⇧ alone doesn't bring back a hold that a key ended: ⌃⌥K, then ⌃⌥⇧K.
+        let mut st = new();
+        run(&mut st, vec![down(CONTROL_LEFT), down(ALT_LEFT)]);
+        assert!(!st.pairs[0].tap_pending(), "a plain hold needn't wait");
+        run(&mut st, vec![kd("KeyK"), ku("KeyK")]);
+        assert_eq!(run(&mut st, vec![down(SHIFT_LEFT), kd("KeyK"), ku("KeyK"), up(SHIFT_LEFT), up(ALT_LEFT), up(CONTROL_LEFT)]).0, vec![]);
+    }
+
+    #[test]
+    fn only_a_modifier_tap_over_the_hold_needs_time_to_join() {
+        for (hold, toggle, adds) in [
+            ("ControlLeft+AltLeft", "ControlLeft+AltLeft+ShiftLeft", true),
+            ("Fn", "Fn+Control", true),
+            ("Fn", "Fn+Space", false),
+            ("Fn", "ControlLeft+AltLeft", false),
+            ("Fn", "", false),
+            ("", "Fn+Control", false),
+        ] {
+            assert_eq!(state(hold, toggle).pairs[0].tap_adds_modifiers(), adds, "{hold} {toggle}");
+        }
     }
 
     #[test]
