@@ -1,6 +1,6 @@
 [package]
 name = "openglaido"
-version = "2.2.0"
+version = "2.2.1"
 description = "Open source voice layer for every app"
 authors = ["legoless"]
 edition = "2021"
